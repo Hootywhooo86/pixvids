@@ -3,6 +3,10 @@ import { problem } from '../../src/ai/schema.ts';
 import framework from '../../knowledge/framework.json' with { type: 'json' };
 import { spoken } from './footage.ts';
 
+/** Ids in the order they were listed to the model. */
+export const listed = (a: Ask) => [...String(a.user).matchAll(/^\[(\S+)\] \S+ (speech|picture)/gm)].map((m) => ({ id: m[1], kind: m[2] }));
+export const plan = (sequence: { id: string; role: string }[], over: Record<string, unknown> = {}) => ({ name: 'The rescue', structure: 'story_driven', sequence: sequence.map((x) => ({ ...x, why: 'It fits.' })), music: { mood: 'emotional', energy: 50, bpm_min: 80, bpm_max: 130, genre: 'piano', why: 'Calm.' }, transition: 'fade', caption_style: 'clean', hook_text: 'Four hours', why: 'Builds to the turn.', differs: 'Slower.', ...over });
+
 export const judgement = (over: Record<string, unknown> = {}, score = 82) => ({
   first: 'L1', last: 'L4', needs_missing_context: false, missing_context: null, context_id: null, only_loud: false, only_controversy: false,
   scores: Object.fromEntries(framework.categories.map((c) => [c.id, { score, reason: 'It opens on a deadline.', evidence: c.id === 'av_appeal' ? ['F1'] : ['L1'] }])),
@@ -20,6 +24,8 @@ export function fakeAi(answers: Partial<Record<string, (a: Ask) => unknown>> = {
     frames: (a) => ({ frames: /Tiles: (.*)/.exec((a.user as any)[0].text)![1].split(', ').map((id) => ({ id, visible: 'A white square on a coloured wall', people: 0, expression: null, text: null, position: 'left' })) }),
     candidates: () => ({ candidates: [{ first: 'L1', last: 'L4', type: framework.momentTypes[0].id, idea: 'A bakery is saved.', pull: 70 }] }),
     judgement: () => judgement(),
+    footage: (a) => ({ segments: listed(a).map((x, i) => ({ n: Number(x.id), uses: [x.kind === 'speech' ? 'dialogue' : 'action', ...(i ? [] : ['opening'])], interest: 60, note: 'Useful.' })) }),
+    montage: (a) => { const all = listed(a); return { versions: [plan(all.map((x, i) => ({ id: x.id, role: i === 0 ? 'opening' : i === all.length - 1 ? 'ending' : i === 3 ? 'peak' : 'build' }))), plan(all.filter((x) => x.kind === 'picture').map((x, i, v) => ({ id: x.id, role: i === 0 ? 'opening' : i === v.length - 1 ? 'ending' : 'build' })), { structure: 'energetic', name: 'All pictures' })] }; },
   };
   return {
     asked, ready: true, models: { text: 'test', vision: 'test', speech: 'test' }, usage: { requests: 0, tokens: 0 },

@@ -9,7 +9,8 @@ import { type Db, openDb } from '../db/index.ts';
 import { embed } from '../memory/embed.ts';
 import { seed } from '../memory/versions.ts';
 import type { Services } from '../services/analysis.ts';
-import { exportFile, videoFile } from '../services/files.ts';
+import { prepareTrack } from '../services/montage.ts';
+import { exportFile, trackFile, videoFile } from '../services/files.ts';
 import { createQueue } from '../services/queue.ts';
 import { playable, prepare, receivedBytes } from '../services/videos.ts';
 import { createAuth } from './auth.ts';
@@ -29,11 +30,14 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
 
   const startPrepare = (creatorId: string, id: string) => queue.add('prepare', id, (signal) => prepare(s.db, creatorId, id, signal));
 
+  const startTrack = (creatorId: string, id: string) => queue.add('prepare', id, (signal) => prepareTrack(s.db, creatorId, id, signal));
+
   /** Uploads arrive in order, a part at a time, so a dropped connection carries on where it stopped. */
-  async function receive(req: IncomingMessage, creatorId: string, id: string, offset: number) {
-    const [v] = await s.db.asCreator(creatorId, (q) => q('select * from videos where id = $1', [id]));
-    if (!v) throw new HttpError(404, 'There is no such video.');
-    const have = await receivedBytes(id);
+  async function receive(req: IncomingMessage, creatorId: string, kind: 'videos' | 'tracks', id: string, offset: number) {
+    const file = kind === 'videos' ? videoFile(id, 'source') : trackFile(id);
+    const [v] = await s.db.asCreator(creatorId, (q) => q(`select * from ${kind} where id = $1`, [id]));
+    if (!v) throw new HttpError(404, 'There is no such file.');
+    const have = await receivedBytes(file);
     if (v.status !== 'uploading') throw new HttpError(409, 'This upload is already complete.');
     if (offset !== have) return { received: have };
     let size = have;
@@ -42,10 +46,10 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
         if ((size += c.length) > v.bytes) throw new HttpError(413, 'The file is larger than it said.');
         yield c;
       }
-    }, createWriteStream(videoFile(id, 'source'), { flags: 'a' }));
+    }, createWriteStream(file, { flags: 'a' }));
     const done = size === v.bytes;
-    const [claimed] = await s.db.asCreator(creatorId, (q) => q(`update videos set received_bytes = $2${done ? ", status = 'preparing'" : ''} where id = $1 and status = 'uploading' returning id`, [id, size]));
-    if (done && claimed) startPrepare(creatorId, id);
+    const [claimed] = await s.db.asCreator(creatorId, (q) => q(`update ${kind} set received_bytes = $2${done ? ", status = 'preparing'" : ''} where id = $1 and status = 'uploading' returning id`, [id, size]));
+    if (done && claimed) (kind === 'videos' ? startPrepare : startTrack)(creatorId, id);
     return { received: size };
   }
 
@@ -69,10 +73,11 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
 
   async function media(req: IncomingMessage, res: ServerResponse, creatorId: string, kind: string, id: string, what: string) {
     const [row] = await s.db.asCreator(creatorId, (q) => (kind === 'exports'
-      ? q("select e.id, coalesce(c.title, 'pixvids') as title from exports e left join clips c on c.id = e.clip_id where e.id = $1 and e.status = 'done'", [id])
-      : q("select * from videos where id = $1 and status = 'ready'", [id])));
+      ? q("select e.id, coalesce(c.title, m.title, 'pixvids') as title from exports e left join clips c on c.id = e.clip_id left join montage_versions v on v.id = e.version_id left join montages m on m.id = v.montage_id where e.id = $1 and e.status = 'done'", [id])
+      : q(`select * from ${kind === 'tracks' ? 'tracks' : 'videos'} where id = $1 and status = 'ready'`, [id])));
     if (!row) throw new HttpError(404, 'That file is not here.');
     if (kind === 'exports') return sendFile(req, res, exportFile(id), 'video/mp4', what === 'download' ? row.title : undefined);
+    if (kind === 'tracks') return sendFile(req, res, trackFile(id), 'audio/mpeg');
     if (what === 'strip') return sendFile(req, res, videoFile(id, 'strip.jpg'), 'image/jpeg');
     if (what === 'signals') return sendFile(req, res, videoFile(id, 'signals.json'), 'application/json');
     return sendFile(req, res, playable(row), 'video/mp4');
@@ -114,9 +119,9 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
       if (url.pathname === '/api/setup') return json(401, { error: 'Sign in with your 128bit account.', signIn: { url: config.familyUrl, key: config.familyKey } });
       throw new HttpError(401, 'Sign in with your 128bit account.');
     }
-    const upload = /^\/api\/videos\/([0-9a-f-]{36})\/source$/.exec(url.pathname);
-    if (upload && req.method === 'PUT') return json(200, await receive(req, who.creatorId, upload[1], Number(url.searchParams.get('offset') ?? 0)));
-    const file = /^\/api\/media\/(videos|exports)\/([0-9a-f-]{36})\/(\w+)$/.exec(url.pathname);
+    const upload = /^\/api\/(videos|tracks)\/([0-9a-f-]{36})\/source$/.exec(url.pathname);
+    if (upload && req.method === 'PUT') return json(200, await receive(req, who.creatorId, upload[1] as 'videos' | 'tracks', upload[2], Number(url.searchParams.get('offset') ?? 0)));
+    const file = /^\/api\/media\/(videos|exports|tracks)\/([0-9a-f-]{36})\/(\w+)$/.exec(url.pathname);
     if (file && (req.method === 'GET' || req.method === 'HEAD')) return media(req, res, who.creatorId, file[1], file[2], file[3]);
 
     const { route, params, known } = router.match(req.method!, url.pathname);
@@ -139,6 +144,7 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
   });
   await resume();
   for (const v of await s.db.service("select id, creator_id from videos where status = 'preparing'")) startPrepare(v.creator_id, v.id);
+  for (const t of await s.db.service("select id, creator_id from tracks where status = 'preparing'")) startTrack(t.creator_id, t.id);
   return { server, queue, services: s };
 }
 

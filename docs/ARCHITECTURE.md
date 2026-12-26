@@ -187,7 +187,7 @@ PGlite is real Postgres in-process, so a laptop needs no database server.
 | | |
 |---|---|
 | **Functional (this build)** | Upload, evidence, Content DNA, engine, playbook with semantic search and admin, personal memory, feedback, Creator Intelligence, evaluation, trimming, captions, reframing, export |
-| **Functional, but starts empty** | Performance data is typed in or imported as CSV. Accuracy and shared patterns stay blank until there is enough. |
+| **Functional, but starts empty** | Performance data is typed in. Accuracy and shared patterns stay blank until there is enough. |
 | **Mocked** | Only the landing page demo |
 | **Future** | Platform analytics connections, sound-event recognition, subject tracking, direct posting, XP and quests |
 

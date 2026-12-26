@@ -14,3 +14,6 @@ export const makeVideoDir = (id: string) => mkdir(inside('videos', id), { recurs
 export const makeExportDir = () => mkdir(join(config.dataDir, 'exports'), { recursive: true });
 export const deleteVideoFiles = (id: string) => rm(inside('videos', id), { recursive: true, force: true });
 export const deleteExportFiles = async (id: string) => { for (const f of [exportFile(id), `${exportFile(id)}.ass`]) await rm(f, { force: true }); };
+export const trackFile = (id: string) => join(inside('tracks', id), 'source');
+export const makeTrackDir = (id: string) => mkdir(inside('tracks', id), { recursive: true });
+export const deleteTrackFiles = (id: string) => rm(inside('tracks', id), { recursive: true, force: true });

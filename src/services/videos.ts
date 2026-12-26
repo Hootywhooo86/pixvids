@@ -32,4 +32,4 @@ export async function prepare(db: Db, creatorId: string, id: string, signal: Abo
     await db.asCreator(creatorId, (q) => q("update videos set status = 'rejected', error = $2 where id = $1", [id, why.slice(0, 300)]));
   }
 }
-export const receivedBytes = async (id: string) => (await stat(videoFile(id, 'source')).catch(() => null))?.size ?? 0;
+export const receivedBytes = async (file: string) => (await stat(file).catch(() => null))?.size ?? 0;

@@ -10,7 +10,7 @@ export interface Preference { id: string; kind: 'explicit' | 'inferred'; dimensi
 
 /** One final decision about one recommendation. */
 export interface Decision { videoId: string; chosen: boolean; features: Partial<Record<Dimension, string>> }
-/** Something the creator picked themselves, such as a caption style. */
+/** Something the creator picked themselves, such as a caption style. For a montage, `videoId` is the project. */
 export interface Pick { videoId: string; dimension: Dimension; value: string }
 
 export const RULES = { minDecisions: 5, minVideos: 3, minLift: 0.15, prior: 4 };
@@ -59,10 +59,13 @@ export async function history(q: Query): Promise<{ decisions: Decision[]; picks:
   const clips = await q(
     `select c.video_id, c.edit, c.start_s, c.end_s, bool_or(f.type = 'clip.captions_changed') as captions, bool_or(f.type = 'clip.edit_changed') as edited, bool_or(f.type = 'clip.bounds_changed') as moved
        from clips c join feedback_events f on f.clip_id = c.id group by c.id`);
-  const picks = clips.flatMap((c) => [
+  const picks: Pick[] = clips.flatMap((c) => [
     ...(c.captions && c.edit.captions ? [{ videoId: c.video_id, dimension: 'caption_style' as const, value: c.edit.captions.style }] : []),
     ...(c.edited ? [{ videoId: c.video_id, dimension: 'aspect' as const, value: c.edit.aspect }, ...(c.edit.tighten ? [{ videoId: c.video_id, dimension: 'edit' as const, value: 'cut_pauses' }] : [])] : []),
   ]).filter((p) => p.value);
+  // For montages, what was finally exported counts, once per project.
+  const montages = await q("select distinct on (v.montage_id) v.montage_id, f.payload from feedback_events f join montage_versions v on v.id = f.version_id where f.type = 'montage.exported' order by v.montage_id, f.id desc");
+  for (const m of montages) for (const dimension of ['montage_style', 'music_mood', 'transition'] as const) if (m.payload[dimension]) picks.push({ videoId: m.montage_id, dimension, value: m.payload[dimension] });
   return { decisions, picks };
 }
 

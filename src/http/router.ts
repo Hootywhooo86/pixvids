@@ -21,3 +21,4 @@ export function createRouter() {
     },
   };
 }
+export type Router = ReturnType<typeof createRouter>;

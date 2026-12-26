@@ -17,3 +17,18 @@ export async function footage(): Promise<string> {
 }
 /** The words of the footage, placed about where they are spoken. */
 export const spoken = () => LINES.flatMap((l, i) => l.split(' ').map((w, n) => ({ word: w, start: i * 6 + 0.35 + n * 0.3, end: i * 6 + 0.6 + n * 0.3 })));
+
+/** A track with a known tempo: a bass drum on every first beat, quiet for 16 seconds, then loud. */
+export async function music(bpm: number, seconds = 40): Promise<string> {
+  const out = join(await mkdtemp(join(tmpdir(), 'pixvids-')), 'track.wav'), step = 60 / bpm;
+  const kick = `mod(t,${step})`, bar = `lt(mod(t,${step * 4}),${step})`;
+  await run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc='if(lt(t,16),0.2,1)*((0.25+0.35*${bar})*sin(2*PI*60*${kick})*exp(-20*${kick})+0.2*(random(0)*2-1)*exp(-60*${kick}))':s=44100:d=${seconds}`, out]);
+  return out;
+}
+/** A textured picture that the camera pans over for 4 seconds, then the same picture held still, twice. */
+export async function pan(): Promise<string> {
+  const out = join(await mkdtemp(join(tmpdir(), 'pixvids-')), 'pan.mp4');
+  await run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'mandelbrot=s=1280x360:r=25:start_scale=2:end_scale=2:maxiter=50', '-f', 'lavfi', '-i', 'color=0x202020:s=640x360:r=25:d=3', '-filter_complex',
+    "[0]trim=duration=10,setpts=PTS-STARTPTS,crop=640:360:x='if(lt(t,4),t*150,300)':y=0[a];[a][1]concat=n=2[v]", '-map', '[v]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', out]);
+  return out;
+}

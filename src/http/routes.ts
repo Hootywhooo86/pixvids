@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { CAPTIONS, ASPECTS, defaultEdit } from '../../public/shared/edit.js';
+import { MOODS, STRUCTURES, TRANSITIONS } from '../../public/shared/montage.js';
 import { config } from '../config.ts';
 import { J, type Query, type Row } from '../db/index.ts';
 import { normaliseShares } from '../dna/classify.ts';
@@ -11,18 +12,15 @@ import * as playbook from '../memory/playbook.ts';
 import { activeRules, frameworkVersion } from '../memory/versions.ts';
 import { type Services, currentDna, evidenceFrom, latestEvidence, runAnalysis } from '../services/analysis.ts';
 import { exportClip } from '../services/clips.ts';
-import { deleteExportFiles, deleteVideoFiles, makeVideoDir } from '../services/files.ts';
+import { deleteExportFiles, deleteTrackFiles, deleteVideoFiles, makeVideoDir } from '../services/files.ts';
 import { intelligence } from '../services/intelligence.ts';
 import type { Queue } from '../services/queue.ts';
+import { bad, find, num, pick, str } from './check.ts';
 import { HttpError } from './errors.ts';
+import { montageRoutes } from './montage-routes.ts';
 import { type Request, createRouter } from './router.ts';
 
 const REASONS = ['weak_hook', 'missing_context', 'not_my_style', 'too_long', 'too_short', 'wrong_moment', 'sensitive', 'already_posted', 'other'];
-const bad = (m: string) => new HttpError(400, m);
-const str = (v: unknown, what: string, max = 200) => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw bad(`${what} must be 1 to ${max} characters.`); return v.trim(); };
-const num = (v: unknown, what: string, lo: number, hi: number) => { if (typeof v !== 'number' || !(v >= lo && v <= hi)) throw bad(`${what} must be between ${lo} and ${hi}.`); return v; };
-const pick = <T extends string>(v: unknown, what: string, from: readonly T[]) => { if (!from.includes(v as T)) throw bad(`${what} must be one of: ${from.join(', ')}.`); return v as T; };
-
 function checkEdit(e: any) {
   const d = defaultEdit();
   const c = { ...d.captions, ...e?.captions }, h = { ...d.hook, ...e?.hook };
@@ -34,12 +32,6 @@ function checkEdit(e: any) {
   };
 }
 
-const find = async (q: Query, table: 'videos' | 'moments' | 'clips' | 'analysis_runs' | 'exports' | 'publications', id: string, what: string): Promise<Row> => {
-  const row = /^[0-9a-f-]{36}$/.test(id) ? (await q(`select * from ${table} where id = $1`, [id]))[0] : null;
-  // Another creator's row is invisible to the query, so it looks exactly like one that doesn't exist.
-  if (!row) throw new HttpError(404, `There is no such ${what}.`);
-  return row;
-};
 const log = (q: Query, type: string, x: { video?: string; moment?: string | null; clip?: string; payload?: unknown }) =>
   q('insert into feedback_events (creator_id, type, video_id, moment_id, clip_id, payload) values (current_creator(), $1, $2, $3, $4, $5::jsonb)', [type, x.video ?? null, x.moment ?? null, x.clip ?? null, J(x.payload ?? {})]);
 
@@ -50,6 +42,8 @@ export function buildRoutes(s: Services, queue: Queue) {
   const startAnalysis = (creator: string, run: string) => queue.add('analysis', run, (signal) => runAnalysis(s, creator, run, signal));
   const startExport = (creator: string, id: string) => queue.add('export', id, (signal) => exportClip(db, creator, id, signal));
 
+  const montage = montageRoutes(r, s, queue, async () => (await activeRules(db)).platforms.platforms.map((p) => p.id));
+
   // ---------- setup ----------
   r.on('GET', '/api/setup', async (req) => {
     const rules = await activeRules(db);
@@ -57,7 +51,7 @@ export function buildRoutes(s: Services, queue: Queue) {
       auth: config.auth, admin: req.admin, ai: { ready: s.ai.ready, ...(s.ai.ready ? { models: s.ai.models, service: new URL(config.ai.baseUrl).host } : {}) }, maxUploadBytes: config.maxUploadBytes,
       framework: { version: rules.framework.version, basis: rules.framework.basis, verdicts: rules.framework.verdicts, categories: rules.framework.categories.map(({ id, name, asks }) => ({ id, name, asks })) },
       categories: rules.taxonomy.categories.map(({ id, name }) => ({ id, name })), platforms: rules.platforms.platforms.map(({ id, name, length, advice }) => ({ id, name, length, advice })),
-      dimensions: DIMENSIONS, values: { hook_type: rules.framework.hookTypes, structure: rules.framework.structures, moment_type: rules.framework.momentTypes.map((m) => m.id), length: ['under_15s', '15_to_30s', '30_to_60s', 'over_60s'], category: rules.taxonomy.categories.map((c) => c.id), caption_style: Object.keys(CAPTIONS), aspect: Object.keys(ASPECTS), edit: ['cut_pauses'] },
+      dimensions: DIMENSIONS, values: { hook_type: rules.framework.hookTypes, structure: rules.framework.structures, moment_type: rules.framework.momentTypes.map((m) => m.id), length: ['under_15s', '15_to_30s', '30_to_60s', 'over_60s'], category: rules.taxonomy.categories.map((c) => c.id), caption_style: Object.keys(CAPTIONS), aspect: Object.keys(ASPECTS), edit: ['cut_pauses'], montage_style: Object.keys(STRUCTURES), music_mood: MOODS, transition: ['cut', ...Object.keys(TRANSITIONS)] },
       rejectReasons: REASONS, collections: playbook.COLLECTIONS,
     };
   });
@@ -92,7 +86,13 @@ export function buildRoutes(s: Services, queue: Queue) {
       await find(q, 'videos', req.params.id, 'video');
       const runs = await q('select id from analysis_runs where video_id = $1', [req.params.id]);
       const files = await q('select e.id from exports e join clips c on c.id = e.clip_id where c.video_id = $1', [req.params.id]);
+      // A montage version that uses this footage can't be rendered any more.
+      const lost = await q("select v.id from montage_versions v where exists (select 1 from jsonb_array_elements(v.timeline -> 'items') i where i ->> 'video' = $1) or exists (select 1 from jsonb_array_elements(v.proposed -> 'items') i where i ->> 'video' = $1)", [req.params.id]);
+      const montageFiles = await q('select id from exports where version_id = any($1::uuid[])', [lost.map((x) => x.id)]);
+      await q('delete from montage_versions where id = any($1::uuid[])', [lost.map((x) => x.id)]);
+      files.push(...montageFiles);
       await q('delete from videos where id = $1', [req.params.id]);
+      await q('delete from montages m where not exists (select 1 from montage_videos v where v.montage_id = m.id)');
       await relearn(q);
       return { runs, files };
     });
@@ -266,14 +266,15 @@ export function buildRoutes(s: Services, queue: Queue) {
     await q('insert into consents (creator_id, scope, granted, policy_version) values (current_creator(), $1, $2, $3)', [scope, req.body.granted, CONSENT_POLICY]);
     return { scope, granted: req.body.granted };
   }));
-  const TABLES = ['videos', 'evidence_bundles', 'content_dna', 'analysis_runs', 'moments', 'run_knowledge', 'clips', 'exports', 'feedback_events', 'preferences', 'publications', 'performance_snapshots', 'consents'];
+  const TABLES = ['videos', 'evidence_bundles', 'content_dna', 'analysis_runs', 'moments', 'run_knowledge', 'clips', 'exports', 'feedback_events', 'preferences', 'publications', 'performance_snapshots', 'consents', 'tracks', 'montages', 'montage_videos', 'footage', 'montage_versions'];
   r.on('GET', '/api/me/export', (req) => mine(req, async (q) => ({ format: 'pixvids-export', version: 1, exportedAt: new Date().toISOString(), ...Object.fromEntries(await TABLES.reduce(async (all, t) => [...(await all), [t, await q(`select * from ${t}`)]], Promise.resolve([] as [string, Row[]][]))) })));
   r.on('DELETE', '/api/me', async (req) => {
     if (req.body?.confirm !== 'delete everything') throw bad('Send confirm: "delete everything".');
-    const { videos, files } = await mine(req, async (q) => ({ videos: await q('select id from videos'), files: await q('select id from exports') }));
+    const { videos, files, tracks } = await mine(req, async (q) => ({ videos: await q('select id from videos'), files: await q('select id from exports'), tracks: await q('select id from tracks') }));
     await db.service('delete from creators where id = $1', [req.creatorId]);
     for (const v of videos) (queue.cancel(v.id), await deleteVideoFiles(v.id));
     for (const f of files) (queue.cancel(f.id), await deleteExportFiles(f.id));
+    for (const t of tracks) (queue.cancel(t.id), await deleteTrackFiles(t.id));
   });
 
   // ---------- playbook ----------
@@ -301,7 +302,8 @@ export function buildRoutes(s: Services, queue: Queue) {
   async function resume() {
     await mkdir(config.dataDir, { recursive: true });
     for (const x of await db.service("select id, creator_id from analysis_runs where status in ('queued', 'running') order by created_at")) startAnalysis(x.creator_id, x.id);
-    for (const x of await db.service("select id, creator_id from exports where status in ('queued', 'running') order by created_at")) startExport(x.creator_id, x.id);
+    for (const x of await db.service("select id, creator_id, version_id from exports where status in ('queued', 'running') order by created_at")) (x.version_id ? montage.startExport : startExport)(x.creator_id, x.id);
+    for (const x of await db.service("select id, creator_id from montages where status in ('queued', 'running') order by created_at")) montage.start(x.creator_id, x.id);
   }
   return { router: r, resume };
 }
