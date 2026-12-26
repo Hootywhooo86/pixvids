@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const env = process.env;
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
+/** Set by the Windows and Android apps, which bring their own. */
+export const TOOLS = { ffmpeg: env.PIXVIDS_FFMPEG ?? 'ffmpeg', ffprobe: env.PIXVIDS_FFPROBE ?? 'ffprobe' };
 
 export const config = {
   port: Number(env.PORT ?? 8148),
@@ -11,6 +14,8 @@ export const config = {
   databaseUrl: env.DATABASE_URL ?? '',
   /** local: one creator, this computer only. family: 128bit accounts. */
   auth: (env.PIXVIDS_AUTH ?? 'local') as 'local' | 'family',
+  /** Without sign-in: a secret every request must carry, so other apps on the same phone or computer can't look in. */
+  localToken: env.PIXVIDS_LOCAL_TOKEN ?? '',
   /** 128bit account ids that may review the shared playbook. */
   admins: (env.PIXVIDS_ADMINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   familyUrl: env.FAMILY_URL ?? 'https://wvflpwtaszpstmjpkrhu.supabase.co',
@@ -29,3 +34,8 @@ export const config = {
   /** A shared pattern needs this many consenting creators. Lowering it weakens everyone's privacy. */
   minCreators: 20,
 };
+
+/** A key typed into the app. One from the environment wins, and can't be changed from the app. */
+export const settingsFile = join(config.dataDir, 'settings.json');
+export const keyIsManaged = Boolean(config.ai.apiKey) || config.auth !== 'local';
+if (!keyIsManaged) try { config.ai.apiKey = String(JSON.parse(readFileSync(settingsFile, 'utf8')).aiKey ?? ''); } catch { /* none yet */ }

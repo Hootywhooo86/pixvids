@@ -1,7 +1,7 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { CAPTIONS, ASPECTS, defaultEdit, focusFor } from '../../public/shared/edit.js';
 import { MOODS, STRUCTURES, TRANSITIONS } from '../../public/shared/montage.js';
-import { config } from '../config.ts';
+import { config, keyIsManaged, settingsFile } from '../config.ts';
 import { J, type Query, type Row } from '../db/index.ts';
 import { normaliseShares } from '../dna/classify.ts';
 import { explain } from '../engine/explain.ts';
@@ -48,12 +48,28 @@ export function buildRoutes(s: Services, queue: Queue) {
   r.on('GET', '/api/setup', async (req) => {
     const rules = await activeRules(db);
     return {
-      auth: config.auth, admin: req.admin, ai: { ready: s.ai.ready, ...(s.ai.ready ? { models: s.ai.models, service: new URL(config.ai.baseUrl).host } : {}) }, maxUploadBytes: config.maxUploadBytes,
+      auth: config.auth, admin: req.admin, ai: { managed: keyIsManaged, ready: s.ai.ready, ...(s.ai.ready ? { models: s.ai.models, service: new URL(config.ai.baseUrl).host } : {}) }, maxUploadBytes: config.maxUploadBytes,
       framework: { version: rules.framework.version, basis: rules.framework.basis, verdicts: rules.framework.verdicts, categories: rules.framework.categories.map(({ id, name, asks }) => ({ id, name, asks })) },
       categories: rules.taxonomy.categories.map(({ id, name }) => ({ id, name })), platforms: rules.platforms.platforms.map(({ id, name, length, advice }) => ({ id, name, length, advice })),
       dimensions: DIMENSIONS, values: { hook_type: rules.framework.hookTypes, structure: rules.framework.structures, moment_type: rules.framework.momentTypes.map((m) => m.id), length: ['under_15s', '15_to_30s', '30_to_60s', 'over_60s'], category: rules.taxonomy.categories.map((c) => c.id), caption_style: Object.keys(CAPTIONS), aspect: Object.keys(ASPECTS), edit: ['cut_pauses'], montage_style: Object.keys(STRUCTURES), music_mood: MOODS, transition: ['cut', ...Object.keys(TRANSITIONS)] },
       rejectReasons: REASONS, collections: playbook.COLLECTIONS,
     };
+  });
+
+  /** The AI key, for the app on someone's own computer or phone. It is checked, kept in the data folder, and never sent back. */
+  r.on('PUT', '/api/settings/ai', async (req) => {
+    if (keyIsManaged) throw new HttpError(409, 'The AI key is set outside the app.');
+    const key = String(req.body?.key ?? '').trim();
+    if (key) {
+      if (!/^[\x21-\x7e]{10,300}$/.test(key)) throw bad("That doesn't look like a key.");
+      const res = await fetch(`${config.ai.baseUrl}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      if (!res) throw new HttpError(502, "The AI service can't be reached. Check the internet connection.");
+      if (res.status === 401 || res.status === 403) throw bad('The AI service refused this key.');
+    }
+    await mkdir(config.dataDir, { recursive: true });
+    await writeFile(settingsFile, JSON.stringify({ aiKey: key }), { mode: 0o600 });
+    config.ai.apiKey = key;
+    return { ready: Boolean(key) };
   });
 
   // ---------- videos ----------
@@ -119,7 +135,7 @@ export function buildRoutes(s: Services, queue: Queue) {
   r.on('POST', '/api/videos/:id/analyses', async (req) => {
     const { platforms } = await activeRules(db);
     const platform = pick(req.body?.platform, 'Platform', platforms.platforms.map((p) => p.id));
-    if (!s.ai.ready) throw new HttpError(409, 'AI is not set up on this server. You can still make clips by hand.');
+    if (!s.ai.ready) throw new HttpError(409, 'AI is not set up. Add a key in Settings. You can still make clips by hand.');
     const run = await mine(req, async (q) => {
       const v = await find(q, 'videos', req.params.id, 'video');
       if (v.status !== 'ready') throw new HttpError(409, 'This video is not ready yet.');

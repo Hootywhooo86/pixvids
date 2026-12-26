@@ -1,6 +1,7 @@
 // Montage projects, and the music that may be used in them.
 import { ASPECTS, CAPTIONS } from '/shared/edit.js';
 import { LICENCES, MOODS, STRUCTURES, TRANSITIONS } from '/shared/montage.js';
+import { pixel } from './pixels.js';
 import { act, api, clock, fold, h, nameOf, replace, select, sendFile, setup, still, words } from './lib.js';
 
 const STATUS = { draft: 'Not made yet', queued: 'Waiting', failed: 'Failed', cancelled: 'Stopped' };
@@ -86,8 +87,8 @@ export async function render(el) {
   });
   replace(el, h('div.stack', h('h1', 'Montage'), h('p.muted', { style: { 'max-width': '70ch' } }, 'Pick several videos. Pixvids finds the useful pieces, puts them in an order that builds, and gives you up to three versions to edit.'),
     h('div.grid', { style: { 'grid-template-columns': 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', 'align-items': 'start' } },
-      h('div.stack', fold('mo-new', 'New montage', { open: true }, videos.length ? [h('label', 'Name', title), h('div.stack.tight', h('h3', 'Videos'), picker.el), brief.el, setup.ai.ready ? h('button.btn.go', { onclick: create, style: { 'justify-self': 'start' } }, 'Make it') : h('p.small.bad', 'AI is not set up on this server, so a montage can\'t be made.')] : h('p', 'Add some videos first, on ', h('a', { href: '#/' }, 'your videos'), '.'))),
+      h('div.stack', fold('mo-new', 'New montage', { open: true }, videos.length ? [h('label', 'Name', title), h('div.stack.tight', h('h3', 'Videos'), picker.el), brief.el, setup.ai.ready ? h('button.btn.go', { onclick: create, style: { 'justify-self': 'start' } }, pixel('scissors', 18), 'Make it') : h('p.small.bad', 'AI is not set up. ', h('a', { href: '#/settings' }, 'Add a key in Settings'), '.')] : h('p', 'Add some videos first, on ', h('a', { href: '#/' }, 'your videos'), '.'))),
       h('div.stack', fold('mo-list', 'Your montages', { open: true }, projects),
-        fold('mo-music', 'Your music', { hint: 'yours, with its rights' }, h('p.small.muted', 'There is no built-in music, because Pixvids holds no licences. Add tracks you made or have a licence for. They stay here and are never sent to the AI.'), h('div', h('button.btn', { onclick: () => pick.click() }, 'Add music'), pick), waiting, trackList)))));
+        fold('mo-music', 'Your music', { hint: 'yours, with its rights' }, h('p.small.muted', 'There is no built-in music, because Pixvids holds no licences. Add tracks you made or have a licence for. They stay here and are never sent to the AI.'), h('div', h('button.btn', { onclick: () => pick.click() }, pixel('note', 18), 'Add music'), pick), waiting, trackList)))));
   return () => { gone = true; clearTimeout(timer); };
 }

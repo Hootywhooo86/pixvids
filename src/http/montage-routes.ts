@@ -137,7 +137,7 @@ export function montageRoutes(r: Router, s: Services, queue: Queue, platformIds:
     for (const f of files) (queue.cancel(f.id), await deleteExportFiles(f.id));
   });
   r.on('POST', '/api/montages/:id/generate', async (req) => {
-    if (!s.ai.ready) throw new HttpError(409, 'AI is not set up on this server.');
+    if (!s.ai.ready) throw new HttpError(409, 'AI is not set up. Add a key in Settings.');
     const m = await mine(req, async (q) => {
       await find(q, 'montages', req.params.id, 'montage');
       const [x] = await q("update montages set status = 'queued', stage = 'Waiting', error = null where id = $1 and status not in ('queued', 'running') returning *", [req.params.id]);

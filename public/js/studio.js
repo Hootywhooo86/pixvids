@@ -1,5 +1,6 @@
 import { ASPECTS, CAPTIONS, lengthOf } from '/shared/edit.js';
 import { act, api, clock, fine, fold, h, nameOf, replace, select, setup, toast, words } from './lib.js';
+import { mascot, pixel } from './pixels.js';
 import { createPlayer } from './player.js';
 
 const VERDICT = { strong: 'Strong', promising: 'Promising', not_recommended: 'Not recommended' };
@@ -112,9 +113,9 @@ export async function render(el, id) {
     if (moment) return drawMoment();
     const run = data.run;
     replace(side, fold('v-find', 'Find moments', { open: true },
-      running() ? [h('p', { role: 'status' }, `${data.latest.stage}…`), h('button.btn', { onclick: act(async () => { await api('DELETE', `/api/analyses/${data.latest.id}`); await reload(); }) }, 'Stop')]
+      running() ? [h('div.working', mascot(60), h('p', { role: 'status' }, `${data.latest.stage}…`)), h('button.btn', { onclick: act(async () => { await api('DELETE', `/api/analyses/${data.latest.id}`); await reload(); }) }, 'Stop')]
         : [h('div.row', h('label', { style: { flex: 1 } }, 'For', platform), h('button.btn.go', { onclick: analyse, disabled: !setup.ai.ready, style: { 'align-self': 'end' } }, run ? 'Analyse again' : 'Analyse')),
-          setup.ai.ready ? null : h('p.small.muted', 'AI is not set up on this server.'), data.latest?.status === 'failed' ? h('p.bad.small', data.latest.error) : null],
+          setup.ai.ready ? null : h('p.small.muted', 'AI is not set up. ', h('a', { href: '#/settings' }, 'Add a key in Settings'), '.'), data.latest?.status === 'failed' ? h('p.bad.small', data.latest.error) : null],
       h('button.btn', { onclick: act(async () => { const t = Math.min(player.video.currentTime, Math.max(0, video.duration_s - 1)); addClip(await api('POST', `/api/videos/${id}/clips`, { start: t, end: Math.min(video.duration_s, t + 20) })); }) }, 'Cut a clip by hand')),
     run ? fold('v-moments', 'Moments', { open: true, hint: data.moments.length ? `${data.moments.length}, best first` : 'none' }, RESULT[run.result] ? h('p.note', RESULT[run.result]) : null,
       data.moments.map((m) => h('button.moment', { 'aria-pressed': 'false', onclick: () => openMoment(m) }, h(`span.score.${m.verdict}`, Math.round(m.score)),
@@ -198,7 +199,7 @@ export async function render(el, id) {
     const exportBox = h('div.stack.tight');
     const side2 = select([['1080', '1080p'], ['720', '720p']], '1080'), fps = select([['24', '24 fps'], ['30', '30 fps'], ['60', '60 fps']], '30');
     const drawExport = (x) => replace(exportBox, !x || ['done', 'failed', 'cancelled'].includes(x.status)
-      ? [x?.status === 'done' ? h('p.row', h('a.btn.go', { href: `/api/media/exports/${x.id}/download` }, 'Download MP4'), h('span.small.muted', `${(x.bytes / 1e6).toFixed(1)} MB. Later edits need a new export.`)) : x?.status === 'failed' ? h('p.bad.small', x.error) : null,
+      ? [x?.status === 'done' ? h('p.row', h('a.btn.go', { href: `/api/media/exports/${x.id}/download` }, pixel('save', 18), 'Download MP4'), h('span.small.muted', `${(x.bytes / 1e6).toFixed(1)} MB. Later edits need a new export.`)) : x?.status === 'failed' ? h('p.bad.small', x.error) : null,
         h('div.fields', h('label', 'Resolution', side2), h('label', 'Frame rate', fps), h('button.btn.go', { onclick: act(async () => { await flush(); follow(await api('POST', `/api/clips/${c.id}/exports`, { side: +side2.value, fps: +fps.value })); }) }, 'Export'))]
       : [h('progress', { max: 1, value: x.progress, 'aria-label': 'Export progress' }), h('button.btn', { onclick: act(() => api('DELETE', `/api/exports/${x.id}`)) }, 'Stop export')]);
     const follow = (x) => { c.export = x; if (gone || clip !== c) return; drawExport(x); if (x && ['queued', 'running'].includes(x.status)) setTimeout(() => api('GET', `/api/exports/${x.id}`).then(follow, () => {}), 600); };

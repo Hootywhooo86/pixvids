@@ -1,3 +1,4 @@
+import { mascot, pixel, scene } from './pixels.js';
 import { act, api, clock, h, replace, sendFile, setup } from './lib.js';
 
 const RESULT = { strong_moments: 'Strong moments found', promising_only: 'Promising moments only', no_strong_moments: 'No strong moments', insufficient_evidence: 'Not enough to judge' };
@@ -7,10 +8,10 @@ export async function render(el) {
   const drop = h('section.drop', {
     ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
     ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); },
-  }, h('h2', 'Drop in a long video or stream recording'), h('button.btn.go', { onclick: () => pick.click() }, 'Choose videos'), pick,
+  }, mascot(80), h('h2', 'Drop in a long video or stream recording'), h('button.btn.go', { onclick: () => pick.click() }, pixel('upload', 18), 'Choose videos'), pick,
   h('p.muted.small', setup.ai.ready
-    ? `Videos stay on ${setup.auth === 'local' ? 'this computer' : 'this server'}. When you ask for an analysis, its sound and some still frames go to ${setup.ai.service}.`
-    : 'AI is not set up on this server: finding moments and transcripts are off. Cutting, reframing and exporting work.'));
+    ? `Videos stay on ${setup.auth === 'local' ? 'this device' : 'this server'}. When you ask for an analysis, its sound and some still frames go to ${setup.ai.service}.`
+    : ['Finding moments needs an AI key. ', h('a', { href: '#/settings' }, 'Add one in Settings'), '. Cutting, reframing and exporting work without it.']));
   let timer, gone = false;
 
   function add(files) {
@@ -42,7 +43,7 @@ export async function render(el) {
     clearTimeout(timer);
     if (all.some((v) => v.status === 'preparing' || ['queued', 'running'].includes(v.run?.status))) timer = setTimeout(() => refresh().catch(() => {}), 1500);
   }
-  replace(el, h('div.stack', h('h1', 'Your videos'), drop, uploads, list));
+  replace(el, h('div.stack', scene(), h('h1', 'Your videos'), drop, uploads, list));
   await refresh();
   return () => { gone = true; clearTimeout(timer); };
 }

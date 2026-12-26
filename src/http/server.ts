@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -19,6 +20,8 @@ import { buildRoutes } from './routes.ts';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+const digest = (t: string) => createHash('sha256').update(t).digest();
+const sameSecret = (t: string) => timingSafeEqual(digest(t), digest(config.localToken));
 const MAX_BODY = 1024 * 1024;
 
 export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?: typeof fetch }) {
@@ -100,6 +103,7 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
     const json = (status: number, body?: unknown) => (body === undefined ? void res.writeHead(204).end() : void res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body)));
     // Without a sign-in, being on this computer is the only key: other sites and rebound names are turned away.
     if (config.auth === 'local' && !LOCAL.test(req.headers.host ?? '')) throw new HttpError(403, 'Open Pixvids at localhost.');
+    if (config.auth === 'local' && config.localToken && url.pathname !== '/api/health' && !sameSecret(/(?:^|;\s*)pixvids_key=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')) throw new HttpError(403, 'Open Pixvids from its app.');
     const origin = req.headers.origin;
     if (req.method !== 'GET' && origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, 'Requests from other sites are not accepted.');
 
@@ -158,7 +162,7 @@ if (import.meta.main) {
   const { server, queue } = await createApp({ db });
   server.listen(config.port, config.host, () => {
     console.log(`Pixvids is on http://localhost:${config.port}`);
-    if (!config.ai.apiKey) console.log('AI is off: set GROQ_API_KEY. Uploads, editing and export work without it.');
+    if (!config.ai.apiKey) console.log('AI is off: add a key in Settings, or set GROQ_API_KEY. Uploads, editing and export work without it.');
   });
   const stop = async () => {
     server.close();

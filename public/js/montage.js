@@ -1,6 +1,7 @@
 import { ASPECTS, CAPTIONS, focusFor } from '/shared/edit.js';
 import { MIN_ITEM, STRUCTURES, TRANSITIONS, beatShare, beatsIn, fitTransitions, layout, montageWords, snapToBeats, totalOf, whyNotTrack } from '/shared/montage.js';
 import { act, api, clock, fine, fold, h, replace, select, setup, still, toast, words } from './lib.js';
+import { mascot, pixel } from './pixels.js';
 import { createMontagePlayer } from './montage-player.js';
 import { briefForm, videoPicker } from './montages.js';
 
@@ -21,7 +22,7 @@ export async function render(el, id) {
   const player = createMontagePlayer(spoken, (t, on) => { const total = line ? totalOf(line.items) : 0; now.textContent = `${fine(t)} of ${fine(total)}`; head.style.left = `${total ? (t / total) * 100 : 0}%`; playBtn.textContent = on ? 'Pause' : 'Play'; });
 
   // ---------- changes, undo and saving ----------
-  const status = h('span.small.muted'), undoBtn = h('button.btn', { onclick: () => step(undo, redo) }, 'Undo'), redoBtn = h('button.btn', { onclick: () => step(redo, undo) }, 'Redo');
+  const status = h('span.small.muted'), undoBtn = h('button.btn', { onclick: () => step(undo, redo) }, pixel('undo', 16), 'Undo'), redoBtn = h('button.btn', { onclick: () => step(redo, undo) }, pixel('redo', 16), 'Redo');
   /** Every edit goes through here. Changes with the same `key` close together, such as a drag, undo as one. */
   function change(fn, { key = '', panel = true } = {}) {
     if (!key || key !== lastKey || Date.now() - lastAt > 900) { undo.push(copy(line)); if (undo.length > 100) undo.shift(); }
@@ -182,7 +183,7 @@ export async function render(el, id) {
     const v = version;
     const follow = (y) => { v.export = y; if (gone || version !== v) return; drawExport(y); };
     replace(exportBox, h('label', 'Shape', select(Object.keys(ASPECTS).map((a) => [a, a]), line.aspect, (a) => change((l) => (l.aspect = a)))), !x || ['done', 'failed', 'cancelled'].includes(x.status)
-      ? [x?.status === 'done' ? h('p.row', h('a.btn.go', { href: `/api/media/exports/${x.id}/download` }, 'Download MP4'), h('span.small.muted', `${(x.bytes / 1e6).toFixed(1)} MB. Later edits need a new export.`)) : x?.status === 'failed' ? h('p.bad.small', x.error) : null,
+      ? [x?.status === 'done' ? h('p.row', h('a.btn.go', { href: `/api/media/exports/${x.id}/download` }, pixel('save', 18), 'Download MP4'), h('span.small.muted', `${(x.bytes / 1e6).toFixed(1)} MB. Later edits need a new export.`)) : x?.status === 'failed' ? h('p.bad.small', x.error) : null,
         h('div.fields', h('label', 'Resolution', side2), h('label', 'Frame rate', fps), h('button.btn.go', { onclick: act(async () => { if ((await flush()) === false) throw new Error('The last change was not saved, so this was not exported.'); follow(await api('POST', `/api/versions/${v.id}/exports`, { side: +side2.value, fps: +fps.value })); }) }, 'Export')), line.music ? h('p.small.muted', 'The rights you stated for the music are checked again when you export.') : null]
       : [h('progress', { max: 1, value: x.progress, 'aria-label': 'Export progress' }), h('button.btn', { onclick: act(() => api('DELETE', `/api/exports/${x.id}`)) }, 'Stop export')]);
     if (x && ['queued', 'running'].includes(x.status) && !v.following) { v.following = true; setTimeout(() => { v.following = false; api('GET', `/api/exports/${x.id}`).then(follow, () => {}); }, 700); }
@@ -203,7 +204,7 @@ export async function render(el, id) {
   function drawPage() {
     const m = data.montage, brief = briefForm(m.brief), picker = videoPicker(library.filter((v) => v.status === 'ready'), data.videos.map((v) => v.id));
     const settings = (open) => fold('ed-brief', 'Videos and settings', { open }, picker.el, brief.el, h('button.btn.go', { disabled: !setup.ai.ready, style: { 'justify-self': 'start' }, onclick: act(async () => { if (data.versions.length && !confirm('Make new versions? The current ones, with your changes and exports, are replaced.')) return; await flush(); await api('PATCH', `/api/montages/${id}`, { brief: brief.read(), videos: picker.read() }); version = null; await make(); }) }, data.versions.length ? 'Make new versions' : 'Make it'));
-    if (running()) return replace(body, h('div.panel.stack', h('h2', 'Making your montage'), h('p', { role: 'status', id: 'stage' }, `${m.stage}…`), h('p.small.muted', 'New videos are read first. The next montage with them is quicker.'), h('button.btn', { style: { 'justify-self': 'start' }, onclick: act(async () => { await api('DELETE', `/api/montages/${id}/generate`); await reload(); }) }, 'Stop')));
+    if (running()) return replace(body, h('div.panel.stack', h('div.working', mascot(80), h('h2', 'Making your montage')), h('p', { role: 'status', id: 'stage' }, `${m.stage}…`), h('p.small.muted', 'New videos are read first. The next montage with them is quicker.'), h('button.btn', { style: { 'justify-self': 'start' }, onclick: act(async () => { await api('DELETE', `/api/montages/${id}/generate`); await reload(); }) }, 'Stop')));
     if (!data.versions.length) return replace(body, h('div.stack', m.error ? h('p.panel.bad', m.error) : null, settings(true)));
     replace(body, h('div.studio', h('div.stack', player.el, h('div.bar', { style: { 'flex-wrap': 'wrap' } }, playBtn, now, undoBtn, redoBtn, status, h('label.row', { style: { 'margin-left': 'auto', display: 'flex' } }, 'Zoom', h('input', { type: 'range', min: 1, max: 8, step: 0.25, value: zoom, style: { width: '110px' }, oninput: (e) => { zoom = +e.target.value; inner.style.width = `${zoom * 100}%`; } }))), timeline,
       h('p.small.muted', 'The preview shows every transition as a crossfade. The export draws the one you chose.')),

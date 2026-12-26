@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { ROOT } from '../config.ts';
 import { ASPECTS, CAPTIONS, captionsFrom, isHot } from '../../public/shared/edit.js';
-import { input, run } from './ffmpeg.ts';
+import { inFilter, input, run } from './ffmpeg.ts';
 
 export interface Segment { file: string; hasAudio: boolean; in: number; out: number; focus: number; fit: 'crop' | 'blur'; volume?: number; transition?: { type: string; duration: number } | null }
 export interface OutWord { w: string; t0: number; t1: number }
@@ -90,7 +90,7 @@ export function graph(t: Timeline, w: number, h: number, subs: string | null): {
     (v = `xv${k}`), (a = `xs${k}`);
     at += timelineLength(runs[k].map((i) => ({ ...t.segments[i], transition: null }))) - tr.duration;
   }
-  if (subs) (f.push(`[${v}]ass=${subs}:fontsdir=${join(ROOT, 'public/fonts')}[vs]`), (v = 'vs'));
+  if (subs) (f.push(`[${v}]ass=${inFilter(subs)}:fontsdir=${inFilter(join(ROOT, 'public/fonts'))}[vs]`), (v = 'vs'));
   if (t.music) {
     inputs.push(...input(t.music.file, t.music.from, at));
     const m = n++;

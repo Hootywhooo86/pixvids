@@ -36,7 +36,7 @@ export async function generateMontage(s: Services, creatorId: string, id: string
   try {
     const [m] = await mine((q) => q("update montages set status = 'running', error = null where id = $1 returning *", [id]));
     if (!m) return;
-    if (!ai.ready) throw new AiError('AI is not set up on this server, so no montage was made.');
+    if (!ai.ready) throw new AiError('AI is not set up (see Settings), so no montage was made.');
     const brief = m.brief as Brief;
     const videos = await mine((q) => q('select v.* from montage_videos m join videos v on v.id = m.video_id where m.montage_id = $1 order by m.position', [id]));
     const footage: Footage[] = [], notes: string[] = [], categories = new Set<string>();

@@ -1,4 +1,5 @@
 import { api, foldAll, h, replace, setup, toast } from './lib.js';
+import { mascot, pixel } from './pixels.js';
 
 const page = document.getElementById('page'), nav = document.getElementById('nav');
 const ROUTES = [
@@ -8,8 +9,10 @@ const ROUTES = [
   [/^#\/montage\/([\w-]+)$/, 'Montage', () => import('./montage.js')],
   [/^#\/me$/, 'Creator Intelligence', () => import('./me.js')],
   [/^#\/playbook$/, 'Playbook', () => import('./playbook.js')],
+  [/^#\/settings$/, 'Settings', () => import('./settings.js')],
 ];
-const LINKS = [['#/', 'Videos'], ['#/montage', 'Montage'], ['#/me', 'Creator Intelligence'], ['#/playbook', 'Playbook']];
+const LINKS = [['#/', 'Videos', 'film'], ['#/montage', 'Montage', 'scissors'], ['#/me', 'Creator Intelligence', 'brain'], ['#/playbook', 'Playbook', 'book'], ['#/settings', 'Settings', 'gear']];
+document.querySelector('.logo').prepend(pixel('clapper', 40));
 let leave = null, turn = 0;
 
 const all = document.getElementById('fold-all');
@@ -22,9 +25,9 @@ async function show() {
   leave?.();
   leave = null;
   const [re, name, load] = ROUTES.find(([re]) => re.test(location.hash)) ?? ROUTES[0];
-  replace(nav, LINKS.map(([href, label]) => h('a', { href, 'aria-current': label === name ? 'page' : null }, label)));
+  replace(nav, LINKS.map(([href, label, icon]) => h('a', { href, 'aria-current': label === name ? 'page' : null }, pixel(icon, 24), label)));
   const el = h('div');
-  replace(page, h('p.muted', 'Loading…'));
+  replace(page, h('div.working', mascot(60), h('p.muted', 'Loading…')));
   try {
     const { render } = await load();
     const done = await render(el, ...(re.exec(location.hash) ?? []).slice(1));

@@ -38,11 +38,12 @@ const wait = (s: number, signal?: AbortSignal) =>
 
 /** Any service that speaks the OpenAI-style API: set AI_BASE_URL and the model names. */
 export function createAi(fetchImpl: typeof fetch = fetch): Ai {
-  const { baseUrl, apiKey, text, vision, speech } = config.ai;
+  const { baseUrl, text, vision, speech } = config.ai;
   const usage = { requests: 0, tokens: 0 };
 
   async function call(path: string, body: () => string | FormData, headers: Record<string, string>, signal?: AbortSignal): Promise<any> {
-    if (!apiKey) throw new AiError('AI is not set up: this server has no AI key.');
+    const { apiKey } = config.ai; // it can be added while running
+    if (!apiKey) throw new AiError('AI is not set up: add an AI key in Settings.');
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
       try {
@@ -70,7 +71,7 @@ export function createAi(fetchImpl: typeof fetch = fetch): Ai {
   }
 
   return {
-    ready: Boolean(apiKey),
+    get ready() { return Boolean(config.ai.apiKey); },
     models: { text, vision, speech },
     usage,
     async ask<T>(a: Ask): Promise<T> {

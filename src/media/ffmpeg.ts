@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { TOOLS } from '../config.ts';
 
 export class MediaError extends Error {}
 
@@ -11,7 +12,7 @@ interface Run {
 /** Runs without a shell. Resolves with stdout when nobody is listening to it. */
 export function run(command: 'ffmpeg' | 'ffprobe', args: string[], { signal, onLine, onData }: Run = {}): Promise<Buffer> {
   return new Promise((ok, no) => {
-    const p = spawn(command, args, { signal, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(TOOLS[command], args, { windowsHide: true, signal, stdio: ['ignore', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
     let err = '';
     let rest = '';
@@ -28,6 +29,9 @@ export function run(command: 'ffmpeg' | 'ffprobe', args: string[], { signal, onL
     p.on('close', (code) => (code === 0 ? ok(Buffer.concat(out)) : no(new MediaError(err.trim().split('\n').slice(-3).join(' ') || `${command} stopped with ${code}`))));
   });
 }
+
+/** A path inside a filter: escaped once for the filter's options and once for the graph, so C:\\ and odd folder names work. */
+export const inFilter = (path: string) => path.replaceAll('\\', '/').replace(/[':]/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
 
 /** Ordinary containers only: a playlist could point ffmpeg at other files or addresses. */
 const FORMATS = 'mov,matroska,webm,avi,mpegts,mpeg,flv,mp3,wav,flac,ogg,aac';

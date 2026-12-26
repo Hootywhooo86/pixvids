@@ -74,7 +74,7 @@ export async function runAnalysis(s: Services, creatorId: string, runId: string,
     const [run] = await mine((q) => q("update analysis_runs set status = 'running' where id = $1 returning *", [runId]));
     if (!run) return;
     const [video] = await mine((q) => q('select * from videos where id = $1', [run.video_id]));
-    if (!ai.ready) throw new AiError('AI is not set up on this server, so nothing was analysed.');
+    if (!ai.ready) throw new AiError('AI is not set up (see Settings), so nothing was analysed.');
     const rules = await activeRules(db);
 
     const stored = await mine((q) => latestEvidence(q, video.id));
