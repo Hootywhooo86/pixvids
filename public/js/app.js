@@ -1,4 +1,4 @@
-import { api, h, replace, setup, toast } from './lib.js';
+import { api, foldAll, h, replace, setup, toast } from './lib.js';
 
 const page = document.getElementById('page'), nav = document.getElementById('nav');
 const ROUTES = [
@@ -9,6 +9,11 @@ const ROUTES = [
 ];
 const LINKS = [['#/', 'Videos'], ['#/me', 'Creator Intelligence'], ['#/playbook', 'Playbook']];
 let leave = null, turn = 0;
+
+const all = document.getElementById('fold-all');
+all.onclick = () => { const open = !document.querySelector('[data-fold][open]'); foldAll(open); label(); };
+const label = () => { all.hidden = !document.querySelector('[data-fold]'); all.textContent = document.querySelector('[data-fold][open]') ? 'Collapse all' : 'Expand all'; };
+new MutationObserver(label).observe(page, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
 
 async function show() {
   const mine = ++turn;

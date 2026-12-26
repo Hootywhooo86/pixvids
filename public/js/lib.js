@@ -60,3 +60,17 @@ export async function sendFile(url, file, onProgress, signal) {
     onProgress(at / file.size);
   }
 }
+
+const folds = (() => { try { return JSON.parse(localStorage.getItem('pixvids.folds')) ?? {}; } catch { return {}; } })();
+const remember = () => { try { localStorage.setItem('pixvids.folds', JSON.stringify(folds)); } catch { /* private window: it just isn't remembered */ } };
+/** A section that opens and closes, and stays the way this person left it. `hint` shows beside the title. */
+export function fold(id, title, { open = false, hint = null } = {}, ...children) {
+  const el = h('details.panel.fold', { 'data-fold': id, open: folds[id] ?? open }, h('summary', h('h2', title), hint ? h('span.small.muted', hint) : null), h('div.stack', children));
+  // The first toggle event is the browser reporting how it started.
+  el.addEventListener('toggle', () => { if ((folds[id] ?? open) !== el.open) { folds[id] = el.open; remember(); } });
+  return el;
+}
+export function foldAll(open) {
+  for (const el of document.querySelectorAll('[data-fold]')) { el.open = open; folds[el.dataset.fold] = open; }
+  remember();
+}

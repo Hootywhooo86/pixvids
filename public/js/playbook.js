@@ -1,12 +1,12 @@
-import { act, api, h, nameOf, replace, select, setup, toast, words } from './lib.js';
+import { act, api, fold, h, nameOf, replace, select, setup, toast, words } from './lib.js';
 
 const QUALITY = { untested: 'Not tested', anecdotal: 'Anecdotal', documented: 'Documented by the source', measured: 'Measured' };
 export async function render(el) {
-  const list = h('div.grid'), form = h('div');
+  const list = h('div.stack.tight'), form = h('div');
   const q = h('input', { type: 'search', placeholder: 'bare face to finished makeup look' }), collection = select([['', 'All collections'], ...Object.entries(setup.collections)], '', () => load()), category = select([['', 'Any content'], ...setup.categories.map((c) => [c.id, c.name])], '');
   const status = select([['active', 'In use'], ['draft', 'Waiting for review'], ['retired', 'Retired'], ['', 'All']], 'active', () => load());
 
-  const card = (e) => h('article.panel.stack.tight', h('div.row.spread', h('span.tag', setup.collections[e.collection]), h('span.small.muted', QUALITY[e.evidence_quality] ?? words(e.evidence_quality))), h('h2', e.title), h('p.small', e.description), e.example ? h('p.small.note', e.example) : null, h('p.small', h('strong', 'Why it matters: '), e.annotation),
+  const card = (e) => fold(`entry-${e.id}`, e.title, { hint: QUALITY[e.evidence_quality] }, h('div', h('span.tag', setup.collections[e.collection])), h('p.small', e.description), e.example ? h('p.small.note', e.example) : null, h('p.small', h('strong', 'Why it matters: '), e.annotation),
     h('p.small.muted', e.categories.length ? e.categories.map((c) => nameOf(setup.categories, c)).join(', ') : 'Any content', e.platforms.length ? ` · ${e.platforms.map((x) => nameOf(setup.platforms, x)).join(', ')}` : ''),
     h('p.small', e.performance ? Object.entries(e.performance).map(([k, v]) => `${words(k)}: ${v}`).join(', ') : h('span.muted', 'No performance figures.')),
     h('details.small', h('summary', 'Source and rights'), h('p', `${words(e.source_type)}: `, /^https:\/\//.test(e.source_ref) ? h('a', { href: e.source_ref, target: '_blank', rel: 'noreferrer' }, e.source_ref) : e.source_ref, `, ${e.source_date}`), h('p', `Rights: ${e.rights}`), h('p', `Added ${new Date(e.created_at).toLocaleDateString()}, version ${e.version}, confidence ${Math.round(e.confidence * 100)}%`)),
@@ -53,6 +53,6 @@ export async function render(el) {
   }
   replace(el, h('div.stack', h('div.row.spread', h('h1', 'Viral playbook'), setup.admin ? h('button.btn.go', { onclick: () => edit(null) }, 'Add an entry') : null),
     h('p.muted', { style: { 'max-width': '70ch' } }, 'The patterns an analysis can draw on. Most of these are editorial starting points that nobody has measured yet, and each one says so.'),
-    h('form.fields', { onsubmit: (e) => { e.preventDefault(); act(load)(); } }, h('label', 'Describe what you are making', q), h('label', 'Content', category), h('label', 'Collection', collection), setup.admin ? h('label', 'Status', status) : null, h('button.btn', 'Search')), form, list));
+    fold('playbook-search', 'Search', { open: true }, h('form.fields', { onsubmit: (e) => { e.preventDefault(); act(load)(); } }, h('label', 'Describe what you are making', q), h('label', 'Content', category), h('label', 'Collection', collection), setup.admin ? h('label', 'Status', status) : null, h('button.btn', 'Search'))), form, list));
   await load();
 }

@@ -59,7 +59,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-ali
 .tl { overflow-x: auto; border: 3px solid var(--line); background: var(--bg); } .tl .in { position: relative; min-width: 100%; user-select: none; }
 .tl .strip { height: 46px; background: 0/100% 100% no-repeat #000; } .tl canvas { display: block; width: 100%; height: 44px; }
 .lane { position: relative; height: 34px; border-top: 2px solid var(--line); } .lane::before { content: attr(data-name); position: sticky; left: 6px; font-size: 11px; color: #6d6a90; line-height: 32px; pointer-events: none; }
-.seg { position: absolute; top: 4px; bottom: 4px; min-width: 12px; border: 0; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 800; text-align: left; cursor: pointer; background: #3f3f63; color: #fff; }
+.seg { position: absolute; min-width: 12px; border: 0; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 800; text-align: left; cursor: pointer; background: #3f3f63; color: #fff; }
 .seg.strong { background: var(--green); color: #052e16; } .seg.promising { background: var(--yellow); color: #422006; } .seg.clip { background: var(--purple-deep); } .seg.on { outline: 3px solid #fff; outline-offset: -1px; z-index: 2; }
 .seg.rejected { opacity: .4; text-decoration: line-through; }
 .head { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--red); pointer-events: none; z-index: 4; }
@@ -74,3 +74,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-ali
 @media (prefers-reduced-motion: no-preference) { .btn { transition: background .12s; } }
 @media (min-width: 961px) { .studio > :first-child { position: sticky; top: 16px; } }
 .stack, .panel { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; } .dna span { min-width: 0; text-overflow: ellipsis; } .grid > * { min-width: 0; }
+#fold-all { margin-left: auto; }
+.fold { padding: 0; } .fold > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px; } .fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: ''; flex: none; width: 10px; height: 10px; border: solid var(--orange); border-width: 0 3px 3px 0; transform: rotate(-45deg); } .fold[open] > summary::before { transform: rotate(45deg) translate(-2px, -2px); }
+.fold > summary:hover { background: var(--lift); } .fold > summary .muted { margin-left: auto; text-align: right; } .fold > .stack { padding: 4px 18px 18px; }
