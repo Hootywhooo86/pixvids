@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "basis": "editorial",
+  "notes": "Lengths are editorial targets, not the platforms' own limits.",
+  "platforms": [
+    { "id": "tiktok", "name": "TikTok", "length": { "min": 8, "ideal": [15, 45], "max": 90 }, "aspect": "9:16", "emphasis": { "hook": 1.15, "relatability": 1.15, "unexpected": 1.1 }, "advice": "Start on the strongest line. Keep captions clear of the right edge and the bottom quarter." },
+    { "id": "youtube_shorts", "name": "YouTube Shorts", "length": { "min": 8, "ideal": [15, 50], "max": 90 }, "aspect": "9:16", "emphasis": { "retention": 1.2, "curiosity": 1.1, "standalone": 1.1 }, "advice": "The payoff should come close to the end. A clear title helps, since Shorts are also found by search." },
+    { "id": "instagram_reels", "name": "Instagram Reels", "length": { "min": 7, "ideal": [10, 35], "max": 90 }, "aspect": "9:16", "emphasis": { "shareability": 1.25, "av_appeal": 1.3 }, "advice": "Make something people would send to a friend. The first frame doubles as the cover." }
+  ]
+}

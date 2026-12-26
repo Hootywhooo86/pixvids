@@ -11,6 +11,7 @@
 do $$ begin
   if not exists (select from pg_roles where rolname = 'pixvids_creator') then create role pixvids_creator nologin; end if;
 end $$;
+grant pixvids_creator to current_user;
 
 create extension if not exists vector;
 
@@ -60,7 +61,9 @@ create table videos (
   original_filename text not null,
   bytes bigint not null check (bytes > 0),
   received_bytes bigint not null default 0,
-  status text not null default 'uploading' check (status in ('uploading', 'ready', 'rejected')),
+  status text not null default 'uploading' check (status in ('uploading', 'preparing', 'ready', 'rejected')),
+  error text,
+  has_preview boolean not null default false,     -- a browser-friendly copy was needed and made
   duration_s double precision, width int, height int, fps double precision,
   video_codec text, audio_codec text,
   created_at timestamptz not null default now()
@@ -205,6 +208,16 @@ create table clips (
   updated_at timestamptz not null default now()
 );
 create index on clips (creator_id, created_at desc);
+create table exports (
+  id uuid primary key default gen_random_uuid(),
+  creator_id uuid not null references creators on delete cascade,
+  clip_id uuid references clips on delete cascade,
+  status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed', 'cancelled')),
+  settings jsonb not null,
+  progress real not null default 0,
+  bytes bigint, error text,
+  created_at timestamptz not null default now(), finished_at timestamptz
+);
 create table feedback_events (
   id bigint generated always as identity primary key,
   creator_id uuid not null references creators on delete cascade,
@@ -285,13 +298,13 @@ do $$
 declare t text;
 begin
   foreach t in array array['consents', 'videos', 'evidence_bundles', 'content_dna', 'analysis_runs', 'moments', 'run_knowledge',
-                           'clips', 'feedback_events', 'preferences', 'publications', 'performance_snapshots'] loop
+                           'clips', 'exports', 'feedback_events', 'preferences', 'publications', 'performance_snapshots'] loop
     execute format('alter table %I enable row level security', t);
     execute format('create policy own_rows on %I to pixvids_creator using (creator_id = current_creator()) with check (creator_id = current_creator())', t);
     execute format('grant select, insert, delete on %I to pixvids_creator', t);
   end loop;
   -- History is added to, never edited.
-  foreach t in array array['videos', 'analysis_runs', 'clips', 'preferences', 'publications'] loop
+  foreach t in array array['videos', 'analysis_runs', 'clips', 'exports', 'preferences', 'publications'] loop
     execute format('grant update on %I to pixvids_creator', t);
   end loop;
   -- Consent is a record: a creator adds to it, and only deleting the account removes it.

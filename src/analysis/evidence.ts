@@ -1,0 +1,167 @@
+import type { SpeechResult } from '../ai/provider.ts';
+import { type Cut, STEP } from '../media/signals.ts';
+
+export const PIPELINE_VERSION = '1';
+
+export interface Word { t0: number; t1: number; w: string }
+/** One sentence, or a stretch of speech between pauses. `loud` is dB against this video's usual speech. */
+export interface Line { id: string; start: number; end: number; text: string; from: number; to: number; loud: number; pace: number; pause: number }
+export interface Sound { id: string; kind: 'jump' | 'quiet'; start: number; end: number; db: number }
+export interface Shot { id: string; start: number; end: number }
+export interface Frame { id: string; t: number; shot: string; visible: string; people: number; expression: string | null; text: string | null; position: 'left' | 'centre' | 'right' | null }
+
+/** Everything known about a video. Each item has an id; an id is the only way a model may refer to a time. */
+export interface Evidence {
+  duration: number;
+  words: Word[];
+  lines: Line[];
+  sounds: Sound[];
+  shots: Shot[];
+  frames: Frame[];
+  loudness: number[];
+  coverage: { hasAudio: boolean; hasPicture: boolean; words: number; speechShare: number; speechConfidence: number | null; frames: number; notes: string[] };
+}
+
+const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : 0);
+const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** Speech models make up words over silence and music. Keep only what the sound and the model's own doubts allow. */
+export function believableSpeech(r: SpeechResult, offset: number, levels: number[]): { words: Word[]; confidence: number[]; dropped: number } {
+  const bad = r.segments.filter((s) => {
+    const level = Math.max(-90, ...levels.slice(Math.floor((s.start + offset) / STEP), Math.ceil((s.end + offset) / STEP)));
+    return level < -55 || (s.no_speech_prob > 0.6 && s.avg_logprob < -0.7) || s.compression_ratio > 2.6 || s.avg_logprob < -1.3;
+  });
+  const words = r.words
+    .filter((w) => w.word.trim() && !bad.some((s) => (w.start + w.end) / 2 >= s.start && (w.start + w.end) / 2 < s.end))
+    .map((w) => ({ t0: round(w.start + offset), t1: round(Math.max(w.end, w.start + 0.05) + offset), w: w.word.trim() }));
+  return { words, confidence: r.segments.filter((s) => !bad.includes(s)).map((s) => Math.exp(s.avg_logprob)), dropped: bad.length };
+}
+
+export function toLines(words: Word[], levels: number[]): Line[] {
+  const groups: [number, number][] = [];
+  let from = 0;
+  words.forEach((w, i) => {
+    const next = words[i + 1];
+    const ends = /[.!?…]["')\]]?$/.test(w.w) && i - from >= 1;
+    if (!next || ends || next.t0 - w.t1 > 0.9 || i - from >= 34) {
+      groups.push([from, i]);
+      from = i + 1;
+    }
+  });
+  const level = (a: number, b: number) => mean(levels.slice(Math.floor(a / STEP), Math.max(Math.floor(a / STEP) + 1, Math.ceil(b / STEP))));
+  const usual = median(groups.map(([a, b]) => level(words[a].t0, words[b].t1)));
+  return groups.map(([a, b], i) => {
+    const start = words[a].t0, end = words[b].t1;
+    return {
+      id: `L${i + 1}`, start, end, from: a, to: b,
+      text: words.slice(a, b + 1).map((w) => w.w).join(' '),
+      loud: Math.round(level(start, end) - usual),
+      pace: Math.round(((b - a + 1) / Math.max(0.3, end - start)) * 10) / 10,
+      pause: round(a ? Math.max(0, start - words[a - 1].t1) : start),
+    };
+  });
+}
+
+/** Sudden rises and long silences. This is level only: what made the sound isn't known. */
+export function findSounds(levels: number[]): Sound[] {
+  const out: Omit<Sound, 'id'>[] = [];
+  const usual = median(levels.filter((l) => l > -60));
+  const smooth = levels.map((_, i) => mean(levels.slice(i, i + 5)));
+  for (let i = 20; i < smooth.length; i++) {
+    const rise = smooth[i] - mean(levels.slice(i - 20, i - 1).map((l) => Math.max(l, -60)));
+    if (rise < 10 || smooth[i] < usual + 4) continue;
+    let end = i;
+    while (end < smooth.length && smooth[end] > usual + 2) end++;
+    out.push({ kind: 'jump', start: round(i * STEP), end: round(Math.max(end, i + 5) * STEP), db: Math.round(rise) });
+    i = end + 10;
+  }
+  const floor = Math.max(-58, usual - 25);
+  for (let i = 0; i < levels.length; i++) {
+    let end = i;
+    while (end < levels.length && levels[end] < floor) end++;
+    if ((end - i) * STEP >= 1.5) out.push({ kind: 'quiet', start: round(i * STEP), end: round(end * STEP), db: Math.round(floor) });
+    i = Math.max(i, end);
+  }
+  return out.sort((a, b) => a.start - b.start).map((s, i) => ({ id: `A${i + 1}`, ...s }));
+}
+
+export function toShots(cuts: Cut[], duration: number): Shot[] {
+  const at = [0, ...cuts.map((c) => c.t).filter((t, i, all) => t > 0.3 && t < duration - 0.3 && (!i || t - all[i - 1] > 0.3))];
+  return at.map((start, i) => ({ id: `S${i + 1}`, start: round(start), end: round(at[i + 1] ?? duration) }));
+}
+
+/** One frame per shot first, then more inside the longest stretches, until the budget is spent. */
+export function pickFrameTimes(shots: Shot[], budget: number): { t: number; shot: string }[] {
+  const parts = shots.map((s) => ({ s, n: 1 }));
+  if (parts.length > budget) {
+    const step = parts.length / budget;
+    return Array.from({ length: budget }, (_, i) => parts[Math.floor(i * step)].s).map((s) => ({ t: round((s.start + s.end) / 2), shot: s.id }));
+  }
+  for (let left = budget - parts.length; left > 0; left--) {
+    const widest = parts.reduce((a, b) => ((b.s.end - b.s.start) / b.n > (a.s.end - a.s.start) / a.n ? b : a));
+    if ((widest.s.end - widest.s.start) / widest.n < 4) break;
+    widest.n++;
+  }
+  return parts.flatMap(({ s, n }) => Array.from({ length: n }, (_, i) => ({ t: round(s.start + ((i + 0.5) * (s.end - s.start)) / n), shot: s.id })));
+}
+
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/** The evidence between two times, in order, as the models read it. */
+export function render(e: Evidence, from: number, to: number): { text: string; ids: Set<string> } {
+  const rows: { t: number; id: string; s: string }[] = [];
+  const inside = (a: number, b: number) => b > from && a < to;
+  for (const l of e.lines) {
+    if (!inside(l.start, l.end)) continue;
+    const how = [l.pause >= 1 && `after ${l.pause.toFixed(1)}s pause`, l.loud >= 5 && `+${l.loud}dB louder`, l.loud <= -6 && `${-l.loud}dB quieter`, l.pace >= 4.2 && 'fast', l.pace <= 1.6 && 'slow'].filter(Boolean);
+    rows.push({ t: l.start, id: l.id, s: `[${l.id} ${clock(l.start)}${how.length ? ` | ${how.join(', ')}` : ''}] "${l.text}"` });
+  }
+  for (const f of e.frames) {
+    if (!inside(f.t, f.t + 0.01)) continue;
+    rows.push({ t: f.t, id: f.id, s: `[${f.id} ${clock(f.t)}] SEEN: ${f.visible}${f.expression ? `; expression: ${f.expression}` : ''}${f.text ? `; on-screen text: "${f.text}"` : ''}` });
+  }
+  for (const s of e.sounds) {
+    if (!inside(s.start, s.end)) continue;
+    rows.push({ t: s.start, id: s.id, s: `[${s.id} ${clock(s.start)}] SOUND: ${s.kind === 'jump' ? `sudden rise of ${s.db}dB for ${(s.end - s.start).toFixed(1)}s, cause unknown` : `${(s.end - s.start).toFixed(1)}s of near silence`}` });
+  }
+  const shots = e.shots.filter((s) => s.start > from && s.start < to);
+  if (shots.length && shots.length <= (to - from) / 5) for (const s of shots) rows.push({ t: s.start, id: s.id, s: `[${s.id} ${clock(s.start)}] CUT to a new shot` });
+  rows.sort((a, b) => a.t - b.t);
+  return { text: rows.map((r) => r.s).join('\n'), ids: new Set(rows.map((r) => r.id)) };
+}
+
+/** Real times for an id. Unknown ids have none. */
+export function spanOf(e: Evidence, id: string): { start: number; end: number } | null {
+  const l = e.lines.find((x) => x.id === id) ?? e.sounds.find((x) => x.id === id) ?? e.shots.find((x) => x.id === id);
+  if (l) return { start: l.start, end: l.end };
+  const f = e.frames.find((x) => x.id === id);
+  if (!f) return null;
+  const shot = e.shots.find((s) => s.id === f.shot);
+  return { start: Math.max(shot?.start ?? 0, f.t - 4), end: Math.min(shot?.end ?? e.duration, f.t + 4) };
+}
+
+/** Breathing room at both ends without cutting into the neighbouring words. */
+export function tidy(e: Evidence, start: number, end: number): { start: number; end: number } {
+  const before = e.words.findLast((w) => w.t1 <= start + 0.02)?.t1 ?? 0;
+  const after = e.words.find((w) => w.t0 >= end - 0.02)?.t0 ?? e.duration;
+  return { start: round(Math.max(0, before, start - 0.15)), end: round(Math.min(e.duration, Math.max(end, Math.min(after, end + 0.4)))) };
+}
+
+export const transcriptOf = (e: Evidence, start: number, end: number) =>
+  e.words.filter((w) => (w.t0 + w.t1) / 2 >= start && (w.t0 + w.t1) / 2 < end).map((w) => w.w).join(' ');
+
+/** Gaps in speech long enough to tighten. */
+export const pausesIn = (e: Evidence, start: number, end: number, min = 0.8) => {
+  const words = e.words.filter((w) => w.t0 >= start - 0.01 && w.t1 <= end + 0.01);
+  return words.slice(1).map((w, i) => ({ start: round(words[i].t1), end: round(w.t0) })).filter((g) => g.end - g.start >= min);
+};
+
+export function assemble(p: { duration: number; levels: number[]; words: Word[]; confidence: number[]; cuts: Cut[]; frames: Frame[]; hasAudio: boolean; hasPicture: boolean; notes: string[] }): Evidence {
+  const lines = toLines(p.words, p.levels);
+  const talk = lines.reduce((s, l) => s + l.end - l.start, 0);
+  return {
+    duration: p.duration, words: p.words, lines, sounds: findSounds(p.levels), shots: p.hasPicture ? toShots(p.cuts, p.duration) : [], frames: p.frames, loudness: p.levels,
+    coverage: { hasAudio: p.hasAudio, hasPicture: p.hasPicture, words: p.words.length, speechShare: round(Math.min(1, talk / p.duration)), speechConfidence: p.confidence.length ? round(mean(p.confidence)) : null, frames: p.frames.length, notes: p.notes },
+  };
+}

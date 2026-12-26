@@ -1,0 +1,45 @@
+{
+  "version": "1",
+  "basis": "editorial",
+  "notes": "Starting weights are editorial judgement. They have not been measured against results yet.",
+  "categories": [
+    { "id": "hook", "name": "Hook strength", "weight": 16, "asks": "Would a stranger stop scrolling in the first 2 seconds?", "low": "Opens on filler, greetings or mid-thought", "high": "The first line or image raises a question or stakes by itself" },
+    { "id": "curiosity", "name": "Curiosity", "weight": 10, "asks": "Does it open a question the viewer needs answered?", "low": "Nothing is left open", "high": "A specific open question, answered inside the clip" },
+    { "id": "emotion", "name": "Emotional impact", "weight": 11, "asks": "Does it make the viewer feel something specific?", "low": "Neutral information", "high": "A clear feeling, earned by what happens" },
+    { "id": "shareability", "name": "Shareability", "weight": 12, "asks": "Who would send this to whom, and why?", "low": "No one in particular would", "high": "It says something people want to say to a specific person" },
+    { "id": "relatability", "name": "Relatability", "weight": 7, "asks": "Does it touch an experience or opinion many people have?", "low": "Only insiders recognise it", "high": "'That is so me' for a wide group" },
+    { "id": "retention", "name": "Retention potential", "weight": 13, "asks": "Is there a reason to stay to the last second?", "low": "The point is over early or never comes", "high": "Each beat leads to the next and the best part is late" },
+    { "id": "story", "name": "Storytelling and payoff", "weight": 9, "asks": "Is there a setup, a development and a payoff inside the clip?", "low": "A fragment", "high": "All three, and the payoff lands" },
+    { "id": "unexpected", "name": "Unexpectedness", "weight": 8, "asks": "Is there a turn the viewer won't see coming?", "low": "Goes where expected", "high": "A real reversal or a sight people haven't seen" },
+    { "id": "standalone", "name": "Standalone value", "weight": 7, "asks": "Does it make full sense to someone who never saw the video?", "low": "Needs names, events or jokes from elsewhere", "high": "Complete on its own" },
+    { "id": "av_appeal", "name": "Visual and audio appeal", "weight": 4, "asks": "Is it worth watching and hearing, going by the F and A evidence?", "low": "Static or unclear", "high": "The picture or the delivery adds something words can't", "needs": ["F", "A"] },
+    { "id": "editing", "name": "Editing potential", "weight": 3, "asks": "Would trimming, captions, pacing or emphasis clearly lift it?", "low": "Editing can't fix it", "high": "Clean cut points and obvious emphasis" }
+  ],
+  "bands": "0-20 absent. 21-40 weak. 41-55 ordinary; most moments of most videos belong here. 56-70 good. 71-85 clearly better than what most creators publish. 86-100 exceptional; almost never.",
+  "verdicts": { "strong": 70, "promising": 58 },
+  "gates": [
+    { "id": "missing_context", "cap": 49, "says": "It needs context a new viewer won't have." },
+    { "id": "standalone_low", "category": "standalone", "below": 45, "cap": 49, "says": "It doesn't stand on its own." },
+    { "id": "hook_low", "category": "hook", "below": 40, "cap": 57, "says": "The opening is too weak to stop a scroll." },
+    { "id": "only_loud", "cap": 45, "says": "It is loud, and nothing else supports it." },
+    { "id": "only_controversy", "cap": 52, "says": "It provokes without adding insight, humour or story." }
+  ],
+  "unsupportedCap": 40,
+  "levels": { "interesting": 60, "emotionally_compelling": 65, "highly_engaging": 65 },
+  "personalMax": 8,
+  "momentTypes": [
+    { "id": "strong_opening", "is": "A statement that raises stakes or a question by itself", "not": "A confident tone with an ordinary point" },
+    { "id": "revelation", "is": "New information that changes how the rest is understood", "not": "Any new fact" },
+    { "id": "funny_reaction", "is": "A response that is funny without explaining the setup at length", "not": "People laughing at something the viewer can't follow" },
+    { "id": "bold_opinion", "is": "A clear position with a reason behind it, that people would argue about", "not": "An insult or a provocation with no reasoning" },
+    { "id": "confession", "is": "Something personal said at a visible cost to the speaker", "not": "Any first-person sentence" },
+    { "id": "twist", "is": "A turn against what the clip itself set up", "not": "A change of topic" },
+    { "id": "advice", "is": "One specific, usable idea, said memorably", "not": "General encouragement" },
+    { "id": "story_payoff", "is": "The end of a story whose setup fits in the clip", "not": "An ending without its beginning" },
+    { "id": "visual_moment", "is": "Something seen that holds attention without words", "not": "A nice-looking shot" },
+    { "id": "skill_or_result", "is": "A skill shown, or a before and after", "not": "A step with no visible result" },
+    { "id": "other", "is": "Strong for a reason not listed; name it", "not": "A fallback for weak moments" }
+  ],
+  "hookTypes": ["bold_claim", "open_question", "in_the_action", "result_first", "confession", "contrast", "direct_address", "visual_surprise", "none"],
+  "structures": ["setup_payoff", "claim_reason", "problem_solution", "before_after", "list", "escalation", "single_beat", "question_answer", "fragment"]
+}
