@@ -18,6 +18,7 @@ export function createQueue() {
       lanes.set(lane, next);
     },
     cancel: (id: string) => running.get(id)?.abort(),
+    busy: () => running.size > 0,
     idle: () => Promise.all(lanes.values()),
     stop: () => running.forEach((c) => c.abort()),
   };

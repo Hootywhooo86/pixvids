@@ -26,6 +26,9 @@ work; finding moments and making montages don't. Videos, music and the
 database stay in `data/`. For an analysis, the sound and some still frames go
 to the AI service. All settings are in [.env.example](.env.example).
 
+There is also a Windows installer and an Android app, with everything inside:
+see [apps/](apps/README.md).
+
 | Works | Doesn't yet |
 |---|---|
 | Moment detection with reasons and scores, clip editor, four caption styles, MP4 export | Following a subject as it moves in the frame |

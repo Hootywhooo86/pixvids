@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createAi } from '../ai/provider.ts';
@@ -152,7 +153,8 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
   return { server, queue, services: s };
 }
 
-if (import.meta.main) {
+/** `anyPort`: when the usual port is taken, use a free one instead of giving up. */
+export async function start({ anyPort = false } = {}) {
   const local = ['127.0.0.1', 'localhost', '::1'].includes(config.host);
   if (config.auth === 'local' && !local) {
     console.error('Without sign-in Pixvids only listens on this computer. Set PIXVIDS_AUTH=family to open it up.');
@@ -160,10 +162,8 @@ if (import.meta.main) {
   }
   const db = await openDb();
   const { server, queue } = await createApp({ db });
-  server.listen(config.port, config.host, () => {
-    console.log(`Pixvids is on http://localhost:${config.port}`);
-    if (!config.ai.apiKey) console.log('AI is off: add a key in Settings, or set GROQ_API_KEY. Uploads, editing and export work without it.');
-  });
+  const listen = (port: number) => new Promise<void>((done, fail) => server.once('error', fail).listen(port, config.host, () => (server.off('error', fail), done())));
+  await listen(config.port).catch((e) => { if (anyPort && e.code === 'EADDRINUSE') return listen(0); throw e; });
   const stop = async () => {
     server.close();
     server.closeAllConnections();
@@ -172,4 +172,11 @@ if (import.meta.main) {
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+  return { port: (server.address() as AddressInfo).port, stop, busy: queue.busy };
+}
+
+if (import.meta.main) {
+  const { port } = await start();
+  console.log(`Pixvids is on http://localhost:${port}`);
+  if (!config.ai.apiKey) console.log('AI is off: add a key in Settings, or set GROQ_API_KEY. Uploads, editing and export work without it.');
 }

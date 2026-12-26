@@ -1,0 +1,10 @@
+{
+  "name": "pixvids-apps",
+  "private": true,
+  "type": "module",
+  "description": "Builds the Windows and Android apps. Kept apart so the server itself installs without any of it.",
+  "devDependencies": {
+    "@electron/packager": "^20.0.0",
+    "esbuild": "^0.27.0"
+  }
+}

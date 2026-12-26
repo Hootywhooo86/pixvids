@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' }
+
+def info = new groovy.json.JsonSlurper().parse(file('../../../package.json'))
+def (major, minor, patch) = info.version.tokenize('.')*.toInteger()
+
+android {
+    namespace 'family.bit128.pixvids'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'family.bit128.pixvids'
+        minSdk 29
+        targetSdk 34
+        versionCode major * 10000 + minor * 100 + patch
+        versionName info.version
+        ndk { abiFilters((System.getenv('PIXVIDS_ABIS') ?: 'arm64-v8a').split(',')) }
+    }
+    signingConfigs {
+        release {
+            // Never in the repository. Updates only install over a build signed with the same key.
+            storeFile file(System.getenv('PIXVIDS_KEYSTORE') ?: 'missing.jks')
+            storePassword System.getenv('PIXVIDS_KEYSTORE_PASSWORD')
+            keyAlias 'pixvids'
+            keyPassword System.getenv('PIXVIDS_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // Node and ffmpeg are programs. Android runs programs only from the folder it unpacks libraries into.
+    packaging { jniLibs { useLegacyPackaging true; keepDebugSymbols += '**/*.so' } }
+    lint { checkReleaseBuilds false }
+}

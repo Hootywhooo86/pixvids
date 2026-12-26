@@ -1,3 +1,13 @@
 node_modules/
 data/
 .env
+apps/node_modules/
+apps/dist/
+*.jks
+*.keystore
+apps/android/.gradle/
+apps/android/**/build/
+apps/android/app/src/main/jniLibs/
+apps/android/app/src/main/assets/
+apps/android/app/src/main/res/drawable-nodpi/
+apps/android/local.properties
