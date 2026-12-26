@@ -32,3 +32,10 @@ Files land in `dist/`, which isn't committed.
 **The Android signing key** isn't in the repository. An update only installs over a build signed with the same key, so keep it safe.
 
 **The Windows installer isn't signed**, so Windows warns the first time. A code signing certificate would stop that.
+
+## What was tested
+
+Version 0.1.0, without a Windows PC or an Android phone at hand:
+
+- **Windows:** the installer and the app itself in Wine 12: install, upload, cut, play, export, close, open again, search by meaning.
+- **Android:** the engine from the APK (Node, database, ffmpeg) on emulated ARM with Android 14's own system libraries: upload, cut, export, download. In an Android 14 emulator the APK installs, opens and starts its engine, and reopens the page when Android ends it. The web view of that emulator crashes on every page, even in Android's own test app, so the studio's screens, the file picker and saving to `Movies/Pixvids` still need a try on a phone.
