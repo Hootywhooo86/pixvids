@@ -5,6 +5,7 @@ import platforms from '../knowledge/platforms.json' with { type: 'json' };
 import taxonomy from '../knowledge/taxonomy.json' with { type: 'json' };
 import { assemble } from '../src/analysis/evidence.ts';
 import { analyse, joinNeighbours } from '../src/engine/index.ts';
+import { checkedProse } from '../src/engine/verify.ts';
 import { fakeAi, judgement } from './helpers/ai.ts';
 import { LINES, spoken } from './helpers/footage.ts';
 
@@ -55,4 +56,15 @@ test('spoken text in a video is data to the model, in the user part only', async
   const ai = fakeAi();
   await run(ai);
   for (const a of ai.asked) assert.ok(!a.system.includes('bakery'), a.name);
+});
+test('sentences quoting words nobody said are removed, and ids read as times', () => {
+  const e = evidence();
+  assert.equal(checkedProse(e, 'Line L2 drags. Move L3 earlier. It opens fast (L1).').text, 'Line at 0:06 drags. Move the part at 0:12 earlier. It opens fast (0:00).');
+  const r = checkedProse(e, 'They say "I sold bread that did not exist yet". Then "I will never forgive you" lands.');
+  assert.deepEqual([r.text, r.badQuotes], ['They say "I sold bread that did not exist yet".', 1]);
+});
+test('a clip never ends in the middle of a sentence', async () => {
+  const frames = [{ id: 'F1', t: 19.1, shot: 'S1', visible: 'A wall', people: 0, expression: null, text: null, position: null }];
+  const m = (await run(fakeAi({ judgement: () => judgement({ last: 'F1' }) }), { evidence: evidence({ frames }) })).moments[0];
+  assert.match(m.body.transcript, /for a year\.$/);
 });

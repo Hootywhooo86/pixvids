@@ -141,8 +141,11 @@ export function spanOf(e: Evidence, id: string): { start: number; end: number } 
   return { start: Math.max(shot?.start ?? 0, f.t - 4), end: Math.min(shot?.end ?? e.duration, f.t + 4) };
 }
 
-/** Breathing room at both ends without cutting into the neighbouring words. */
+/** Whole sentences, with breathing room at both ends that doesn't cut into the neighbouring words. */
 export function tidy(e: Evidence, start: number, end: number): { start: number; end: number } {
+  // A clip that begins or ends on a picture can land in the middle of a sentence.
+  start = e.lines.find((l) => start > l.start && start < l.end - 0.05)?.start ?? start;
+  end = e.lines.find((l) => end > l.start + 0.05 && end < l.end)?.end ?? end;
   const before = e.words.findLast((w) => w.t1 <= start + 0.02)?.t1 ?? 0;
   const after = e.words.find((w) => w.t0 >= end - 0.02)?.t0 ?? e.duration;
   return { start: round(Math.max(0, before, start - 0.15)), end: round(Math.min(e.duration, Math.max(end, Math.min(after, end + 0.4)))) };

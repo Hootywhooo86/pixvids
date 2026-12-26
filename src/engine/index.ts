@@ -199,7 +199,8 @@ export function toMoment(i: EngineInput, platform: Platform, c: Candidate, j: Ju
   const why = { selected: say(j.why_selected), shareable: say(j.why_shareable), hook: say(j.why_hook) };
   const weaknesses = j.weaknesses.map(say).filter(Boolean);
   const pauses = pausesIn(e, start, end);
-  const improvements = j.improvements.map((x) => ({ action: x.action, what: say(x.what), t: x.at && shown.has(x.at) ? (spanOf(e, x.at)?.start ?? null) : null })).filter((x) => x.what);
+  const at = (id: string | null) => { const t = id && shown.has(id) ? spanOf(e, id)?.start : null; return t != null && t >= start - 0.5 && t <= end ? t : null; };
+  const improvements = j.improvements.map((x) => ({ action: x.action, what: say(x.what), t: at(x.at) })).filter((x) => x.what);
   if (length > platform.length.max) weaknesses.unshift(`At ${Math.round(length)} seconds it is longer than the ${platform.length.max} second target.`);
   if (length < platform.length.min) weaknesses.unshift(`At ${Math.round(length)} seconds it may be over before it registers.`);
 

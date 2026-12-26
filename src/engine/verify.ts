@@ -17,11 +17,12 @@ export function checkedProse(e: Evidence, prose: string): { text: string; badQuo
     }
     return true;
   });
-  const text = kept.join('').replace(/[([]?\b([LFAS]\d+)\b(?:\s*[-–]\s*\b([LFAS]\d+)\b)?[)\]]?/g, (all, a, b) => {
-    const from = spanOf(e, a);
-    if (!from) return /^[LFAS]\d+$/.test(all) ? '' : all.includes(a) ? '' : all;
-    const to = b ? spanOf(e, b) : null;
-    return to ? `(${clock(from.start)} to ${clock(to.end)})` : `(${clock(from.start)})`;
-  });
+  const text = kept.join('').replace(/([([])?(\b(?:lines?|frames?|shots?|sounds?)\s+)?\b([LFAS]\d+)\b(?:\s*(?:[-–]|to)\s*([LFAS]\d+)\b)?([)\]])?/gi, (all, open, noun, a, b, close) => {
+    const from = spanOf(e, a.toUpperCase()), to = b ? spanOf(e, b.toUpperCase()) : null;
+    if (!from) return noun || !/^[LFAS]/.test(a) ? all : '';
+    const when = to ? `${clock(from.start)} to ${clock(to.end)}` : clock(from.start);
+    if (open && close) return `(${noun ?? ''}${when})`;
+    return `${open ?? ''}${noun ? `${noun.trim()} at` : 'the part at'} ${when}${close ?? ''}`;
+  }).replace(/(^|[.!?]\s+)the part at/g, '$1The part at');
   return { text: text.replace(/\s+([.,;!?])/g, '$1').replace(/\s{2,}/g, ' ').trim(), badQuotes };
 }

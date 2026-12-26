@@ -1,0 +1,58 @@
+import { api, h, replace, setup, toast } from './lib.js';
+
+const page = document.getElementById('page'), nav = document.getElementById('nav');
+const ROUTES = [
+  [/^#?\/?$/, 'Videos', () => import('./library.js')],
+  [/^#\/video\/([\w-]+)$/, 'Videos', () => import('./studio.js')],
+  [/^#\/me$/, 'Creator Intelligence', () => import('./me.js')],
+  [/^#\/playbook$/, 'Playbook', () => import('./playbook.js')],
+];
+const LINKS = [['#/', 'Videos'], ['#/me', 'Creator Intelligence'], ['#/playbook', 'Playbook']];
+let leave = null, turn = 0;
+
+async function show() {
+  const mine = ++turn;
+  leave?.();
+  leave = null;
+  const [re, name, load] = ROUTES.find(([re]) => re.test(location.hash)) ?? ROUTES[0];
+  replace(nav, LINKS.map(([href, label]) => h('a', { href, 'aria-current': label === name ? 'page' : null }, label)));
+  const el = h('div');
+  replace(page, h('p.muted', 'Loading…'));
+  try {
+    const { render } = await load();
+    const done = await render(el, ...(re.exec(location.hash) ?? []).slice(1));
+    if (mine !== turn) return done?.();
+    leave = done;
+    replace(page, el);
+  } catch (e) {
+    if (mine === turn) replace(page, h('div.panel.stack', h('h1', "That didn't open"), h('p', e.message), h('a', { href: '#/' }, 'Back to your videos')));
+    console.error(e);
+  }
+}
+
+function signIn({ url, key }) {
+  const email = h('input', { type: 'email', autocomplete: 'username', required: true }), password = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  replace(page, h('form.panel.stack', { style: { 'max-width': '420px', margin: '40px auto' }, onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      // The password goes to the 128bit account service only. Pixvids gets a token and checks it there.
+      const res = await fetch(`${url}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: key, 'content-type': 'application/json' }, body: JSON.stringify({ email: email.value, password: password.value }) });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.msg ?? out.error_description ?? 'That email and password did not match.');
+      await api('POST', '/api/session', { accessToken: out.access_token });
+      start();
+    } catch (err) { toast(err.message); }
+  } }, h('h1', 'Sign in'), h('p.muted', 'Use the 128bit account you have from the other apps.'), h('label', 'Email', email), h('label', 'Password', password), h('button.btn.go', 'Sign in')));
+}
+
+async function start() {
+  try {
+    Object.assign(setup, await api('GET', '/api/setup'));
+    window.onhashchange = show;
+    show();
+  } catch (e) {
+    if (e.status === 401) signIn(e.body.signIn);
+    else replace(page, h('p.bad', e.message));
+  }
+}
+start();

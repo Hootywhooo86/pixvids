@@ -18,9 +18,9 @@ const decision = (videoId: string, chosen: boolean, hook_type: string): Decision
 
 test('playbook search goes by meaning: a makeover finds transformations, not podcast tension', async (t) => {
   if (!(await embed(['x'], 'query'))) return t.skip('the search model is not downloaded');
-  const { entries: hits, method } = await playbook.search(db.service, embed, { text: 'smoky eye makeup tutorial, bare face to finished look', categories: ['beauty'], platform: 'tiktok', limit: 5 });
+  const { entries: hits, method } = await playbook.search(db.service, embed, { text: 'smoky eye makeup tutorial, bare face to finished look', categories: ['beauty_lifestyle'], platform: 'tiktok', limit: 5 });
   assert.equal(method, 'meaning');
-  assert.match(hits[0].pattern_class + hits[0].title + hits[0].description, /transform|reveal|before/i);
+  assert.ok(hits.slice(0, 2).some((h) => h.title === 'Before and after'), hits.map((h) => h.title).join(', '));
   assert.ok(!hits.some((h) => h.categories.length === 1 && h.categories[0] === 'podcast_interview'));
 });
 test('the playbook refuses figures without a source and case studies without figures', async () => {
