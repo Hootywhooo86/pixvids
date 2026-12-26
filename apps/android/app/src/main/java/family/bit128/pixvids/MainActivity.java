@@ -12,7 +12,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Log;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -34,6 +36,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 33 && state == null) requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2);
+        openWeb();
+    }
+
+    private void openWeb() {
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.night));
         setContentView(web);
@@ -51,6 +58,14 @@ public class MainActivity extends Activity {
                 if ("https".equals(to.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, to)); } catch (ActivityNotFoundException e) { say("There is no browser to open that."); }
                 return true;
             }
+
+            /** Android ends the page when memory runs out. Everything is saved in the engine, so open it again. */
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                Log.w("Pixvids", "The page was ended" + (d.didCrash() ? " by a crash" : " to free memory"));
+                v.destroy();
+                if (v == web && !isFinishing()) { picking = null; shown = -1; openWeb(); show(); }
+                return true;
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
@@ -64,13 +79,12 @@ public class MainActivity extends Activity {
             }
         });
         web.setDownloadListener((url, agent, disposition, mime, size) -> save(url, URLUtil.guessFileName(url, disposition, mime), mime));
-        if (Build.VERSION.SDK_INT >= 33 && state == null) requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2);
     }
 
     @Override protected void onStart() {
         super.onStart();
         Engine.watcher = this::show;
-        if (Engine.error == null) startForegroundService(new Intent(this, Engine.class));
+        if (Engine.error == null) startEngine();
         show();
     }
 
@@ -78,12 +92,18 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 
+    /** startForegroundService crashes the app if a slow phone takes too long. With the app on screen the plain call will do. */
+    private void startEngine() {
+        Intent engine = new Intent(this, Engine.class);
+        try { startService(engine); } catch (IllegalStateException e) { startForegroundService(engine); }
+    }
+
     private void show() {
         if (Engine.error != null) {
             String why = Engine.error;
             Engine.error = null;
             new AlertDialog.Builder(this).setTitle("Pixvids stopped").setMessage(why).setCancelable(false)
-                .setPositiveButton("Start again", (d, w) -> startForegroundService(new Intent(this, Engine.class))).setNegativeButton("Close", (d, w) -> finish()).show();
+                .setPositiveButton("Start again", (d, w) -> startEngine()).setNegativeButton("Close", (d, w) -> finish()).show();
         }
         if (shown == Engine.port) return;
         shown = Engine.port;
