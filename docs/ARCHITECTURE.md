@@ -186,10 +186,10 @@ PGlite is real Postgres in-process, so a laptop needs no database server.
 
 | | |
 |---|---|
-| **Functional (this build)** | Upload, evidence, Content DNA, engine, playbook with semantic search and admin, personal memory, feedback, Creator Intelligence, evaluation, trimming, captions, reframing, export |
+| **Functional (this build)** | Upload, evidence, Content DNA, engine, playbook with semantic search and admin, personal memory, feedback, Creator Intelligence, evaluation, trimming, captions, reframing, export, [Montage Studio](MONTAGE.md) with your own music |
 | **Functional, but starts empty** | Performance data is typed in. Accuracy and shared patterns stay blank until there is enough. |
 | **Mocked** | Only the landing page demo |
-| **Future** | Platform analytics connections, sound-event recognition, subject tracking, direct posting, XP and quests |
+| **Future** | Music catalogue, platform analytics connections, sound-event recognition, subject tracking, direct posting, XP and quests |
 
 ### What platforms will share
 
@@ -212,6 +212,7 @@ Nothing is migrated away: there was no app or data. The landing page stays at th
 | 1 | Schema, media, evidence, Content DNA, engine, API | Groq key |
 | 2 | Playbook, admin, retrieval, personal memory, evaluation | |
 | 3 | Studio: moments, feedback, trim, captions, reframe, export, Creator Intelligence | |
+| Montage | Montage Studio: several videos, music, versions, editor | |
 | 4 | Hosting, 128bit sign-in live, family feed, XP and quests | A host, a Postgres database, the redirect address added in Supabase |
 | 5 | YouTube connection first, then Instagram and TikTok | Developer apps and approval |
 | 6 | First calibration against real results; sound events; subject tracking | About 200 published clips |

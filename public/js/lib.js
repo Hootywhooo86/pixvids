@@ -74,3 +74,5 @@ export function foldAll(open) {
   for (const el of document.querySelectorAll('[data-fold]')) { el.open = open; folds[el.dataset.fold] = open; }
   remember();
 }
+/** A picture from a video's filmstrip, which is 40 frames wide. */
+export const still = (video, t, duration) => ({ 'background-image': `url(/api/media/videos/${video}/strip)`, 'background-size': '4000% 100%', 'background-position': `${(Math.min(39, Math.floor((t / duration) * 40)) / 39) * 100}% 0` });

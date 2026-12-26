@@ -4,10 +4,12 @@ const page = document.getElementById('page'), nav = document.getElementById('nav
 const ROUTES = [
   [/^#?\/?$/, 'Videos', () => import('./library.js')],
   [/^#\/video\/([\w-]+)$/, 'Videos', () => import('./studio.js')],
+  [/^#\/montage$/, 'Montage', () => import('./montages.js')],
+  [/^#\/montage\/([\w-]+)$/, 'Montage', () => import('./montage.js')],
   [/^#\/me$/, 'Creator Intelligence', () => import('./me.js')],
   [/^#\/playbook$/, 'Playbook', () => import('./playbook.js')],
 ];
-const LINKS = [['#/', 'Videos'], ['#/me', 'Creator Intelligence'], ['#/playbook', 'Playbook']];
+const LINKS = [['#/', 'Videos'], ['#/montage', 'Montage'], ['#/me', 'Creator Intelligence'], ['#/playbook', 'Playbook']];
 let leave = null, turn = 0;
 
 const all = document.getElementById('fold-all');

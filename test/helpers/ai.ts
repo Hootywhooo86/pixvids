@@ -21,7 +21,7 @@ export function fakeAi(answers: Partial<Record<string, (a: Ask) => unknown>> = {
   const asked: Ask[] = [];
   const usual: Record<string, (a: Ask) => unknown> = {
     content_dna: () => ({ categories: [{ id: 'storytime', percent: 70 }, { id: 'business', percent: 30 }], format: 'talking_head', tone: ['warm'], themes: ['a bakery'], structure: 'One story.', speakers: 1, audience: null, audience_basis: null, evidence: ['L1', 'L2'], confidence: 'high' }),
-    frames: (a) => ({ frames: /Tiles: (.*)/.exec((a.user as any)[0].text)![1].split(', ').map((id) => ({ id, visible: 'A white square on a coloured wall', people: 0, expression: null, text: null, position: 'left' })) }),
+    frames: (a) => ({ frames: /Tiles: (.*)/.exec((a.user as any)[0].text)![1].split(', ').map((id) => ({ id, visible: 'A white square on a coloured wall', people: 0, expression: null, text: null, position: 17 })) }),
     candidates: () => ({ candidates: [{ first: 'L1', last: 'L4', type: framework.momentTypes[0].id, idea: 'A bakery is saved.', pull: 70 }] }),
     judgement: () => judgement(),
     footage: (a) => ({ segments: listed(a).map((x, i) => ({ n: Number(x.id), uses: [x.kind === 'speech' ? 'dialogue' : 'action', ...(i ? [] : ['opening'])], interest: 60, note: 'Useful.' })) }),

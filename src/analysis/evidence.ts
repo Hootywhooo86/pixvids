@@ -1,14 +1,14 @@
 import type { SpeechResult } from '../ai/provider.ts';
 import { type Cut, STEP } from '../media/signals.ts';
 
-export const PIPELINE_VERSION = '1';
+export const PIPELINE_VERSION = '2';
 
 export interface Word { t0: number; t1: number; w: string }
 /** One sentence, or a stretch of speech between pauses. `loud` is dB against this video's usual speech. */
 export interface Line { id: string; start: number; end: number; text: string; from: number; to: number; loud: number; pace: number; pause: number }
 export interface Sound { id: string; kind: 'jump' | 'quiet'; start: number; end: number; db: number }
 export interface Shot { id: string; start: number; end: number }
-export interface Frame { id: string; t: number; shot: string; visible: string; people: number; expression: string | null; text: string | null; position: 'left' | 'centre' | 'right' | null }
+export interface Frame { id: string; t: number; shot: string; visible: string; people: number; expression: string | null; text: string | null; /** Middle of the subject, 0 left to 1 right. */ position: number | null }
 
 /** Everything known about a video. Each item has an id; an id is the only way a model may refer to a time. */
 export interface Evidence {

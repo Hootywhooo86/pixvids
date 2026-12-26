@@ -53,7 +53,7 @@ export async function generateMontage(s: Services, creatorId: string, id: string
         const labelled = await label(ai, segments, signal);
         [f] = await mine((q) => q('insert into footage (creator_id, video_id, version, segments, quality) values (current_creator(), $1, $2, $3::jsonb, $4::jsonb) on conflict (video_id, version) do update set segments = excluded.segments returning *', [v.id, FOOTAGE_VERSION, J(labelled), J(quality)]));
       }
-      footage.push({ video: v.id, title: v.title, segments: f!.segments });
+      footage.push({ video: v.id, title: v.title, width: v.width, height: v.height, segments: f!.segments });
       if (!f!.segments.length) notes.push(`"${v.title}" had nothing long enough to use.`);
       (await mine((q) => currentDna(q, v.id)))?.categories.forEach((c: any) => categories.add(c.id));
     }

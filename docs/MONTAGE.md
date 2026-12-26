@@ -33,7 +33,7 @@ All are under the same row-level isolation as everything else.
 
 Videos arrive in parts, exactly as in the library, and can be reused from it. Making a montage runs per video, skipping what is already stored: evidence, then picture and sound measures, then segments. Music is uploaded the same way and measured on this machine; it is never sent anywhere.
 
-**Segments.** Every spoken sentence is one, and every shot is one or more, each split around its steadiest, sharpest part. Each carries: source video and times, words, what frames show, people, sharpness, light, movement in the scene, camera movement (steady, pan, tilt, shaky), sound level, and which other segments look the same.
+**Segments.** Every spoken sentence is one, and every shot is one or more, each split around its steadiest, sharpest part. Each carries: source video and times, words, what frames show, people and where they are, sharpness, light, movement in the scene, camera movement (steady, pan, tilt, shaky), sound level, and which other segments look the same.
 
 ## AI workflow
 
@@ -71,7 +71,7 @@ One ffmpeg graph: each item is cut from the original upload, framed, joined or b
 
 ## API
 
-`/api/tracks` (list, add, upload, edit, delete) · `/api/montages` (list, create, read, change, delete) · `POST /api/montages/:id/generate` · `PUT /api/versions/:id` (timeline) · `POST /api/versions/:id/reset` · `POST /api/versions/:id/exports`. Details in [API.md](API.md).
+`/api/tracks` (list, add, upload, edit, delete) · `/api/montages` (list, create, read, change, delete) · `POST /api/montages/:id/generate` · `PUT /api/versions/:id` (timeline) · `POST /api/versions/:id/exports`. Details in [API.md](API.md).
 
 ## Learning
 

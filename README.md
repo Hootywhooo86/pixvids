@@ -9,7 +9,32 @@ and exports vertical shorts that pop.
 
 🌐 Landing page: https://hootywhooo86.github.io/pixvids/
 
-> Status: concept + working landing-page mock. Not a built app yet.
+> Status: the studio works on your own computer. See [Run it](#run-it). It
+> isn't hosted yet, and the landing page is still a mock.
+
+## Run it
+
+Needs [Node](https://nodejs.org) 22.18 or newer and [ffmpeg](https://ffmpeg.org).
+
+```sh
+npm install
+GROQ_API_KEY=your-key npm start      # then open http://localhost:8148
+```
+
+Without a key, uploading, cutting, captions on analysed videos and exporting
+work; finding moments and making montages don't. Videos, music and the
+database stay in `data/`. For an analysis, the sound and some still frames go
+to the AI service. All settings are in [.env.example](.env.example).
+
+| Works | Doesn't yet |
+|---|---|
+| Moment detection with reasons and scores, clip editor, four caption styles, MP4 export | Following a subject as it moves in the frame |
+| [Montage Studio](docs/MONTAGE.md): several videos, up to three versions, beat matching, licence checks | A built-in music library |
+| Creator Intelligence, shared playbook, learning from choices and results | Reading results from platforms; you type them in |
+| Sign-in with 128bit accounts (tested with a stand-in) | Family feed, streaks, quests and XP |
+
+Scores are predictions from what is in the video. They never promise a clip
+goes viral. More: [architecture](docs/ARCHITECTURE.md), [API](docs/API.md).
 
 ## The idea
 

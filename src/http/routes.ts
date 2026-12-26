@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { CAPTIONS, ASPECTS, defaultEdit } from '../../public/shared/edit.js';
+import { CAPTIONS, ASPECTS, defaultEdit, focusFor } from '../../public/shared/edit.js';
 import { MOODS, STRUCTURES, TRANSITIONS } from '../../public/shared/montage.js';
 import { config } from '../config.ts';
 import { J, type Query, type Row } from '../db/index.ts';
@@ -161,7 +161,7 @@ export function buildRoutes(s: Services, queue: Queue) {
     const start = num(m?.start_s ?? req.body?.start, 'Start', 0, v.duration_s), end = num(m?.end_s ?? req.body?.end, 'End', start + 0.5, v.duration_s + 0.1);
     const settings = Object.fromEntries((await listPreferences(q)).filter((p) => p.kind === 'explicit' && p.direction === 'prefer').map((p) => [p.dimension, p.value]));
     const edit = checkEdit({
-      aspect: settings.aspect, focus: m ? { left: 0.25, centre: 0.5, right: 0.75 }[(m.body.position ?? 'centre') as 'left' | 'centre' | 'right'] : 0.5, tighten: settings.edit === 'cut_pauses',
+      aspect: settings.aspect, focus: focusFor(m?.body.position, settings.aspect ?? '9:16', v.width, v.height), tighten: settings.edit === 'cut_pauses',
       captions: { style: settings.caption_style ?? m?.body.captions.style ?? 'chunky', emphasis: m?.body.captions.emphasis ?? [] }, hook: { on: false, text: m?.body.hook.text ?? '' },
     });
     const [c] = await q('insert into clips (creator_id, video_id, moment_id, title, start_s, end_s, edit) values (current_creator(), $1, $2, $3, $4, $5, $6::jsonb) returning *', [v.id, m?.id ?? null, (m?.body.title ?? v.title).slice(0, 200), start, end, J(edit)]);
@@ -293,7 +293,11 @@ export function buildRoutes(s: Services, queue: Queue) {
       id: b.id, collection: pick(b.collection, 'Collection', Object.keys(playbook.COLLECTIONS)), pattern_class: str(b.pattern_class, 'Pattern', 60), title: str(b.title, 'Title', 120), description: str(b.description, 'Description', 1000),
       example: String(b.example ?? '').slice(0, 1000), annotation: str(b.annotation, 'Why it matters', 1000), categories: texts(b.categories), platforms: texts(b.platforms), performance: b.performance ?? null,
       source_type: b.source_type, source_ref: str(b.source_ref, 'Source', 500), source_date: str(b.source_date, 'Source date', 10), rights: str(b.rights, 'Rights', 300), evidence_quality: b.evidence_quality, confidence: num(b.confidence, 'Confidence', 0, 1),
-    }, req.creatorId);
+    }, req.creatorId).catch((e) => {
+      // The database holds the rules on sources and evidence, so it is what says no.
+      if (['23514', '23502', '22007', '22008'].includes(e.code)) throw bad(`This entry breaks a rule of the playbook${e.constraint ? `: ${e.constraint.replaceAll('_', ' ')}` : ''}.`);
+      throw e;
+    });
   }, true);
   r.on('POST', '/api/playbook/:id/review', (req) => playbook.review(db, req.params.id, num(req.body?.version, 'Version', 1, 1e6), pick(req.body?.decision, 'Decision', ['approve', 'retire']), req.creatorId), true);
   r.on('DELETE', '/api/playbook/:id', (req) => playbook.remove(db, req.params.id), true);

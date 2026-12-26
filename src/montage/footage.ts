@@ -1,15 +1,15 @@
 // Cuts a video into usable segments, each with its source times and what is known about it.
 import type { Evidence } from '../analysis/evidence.ts';
-import { tidy } from '../analysis/evidence.ts';
+import { tidy, transcriptOf } from '../analysis/evidence.ts';
 import { type Camera, type Look, cameraOf, difference } from '../media/picture.ts';
 
-export const FOOTAGE_VERSION = '1';
+export const FOOTAGE_VERSION = '2';
 export const USES = ['action', 'reaction', 'dialogue', 'establishing', 'detail', 'opening', 'closing'] as const;
 export interface Segment {
   n: number; kind: 'speech' | 'picture'; start: number; end: number;
   /** The clearest instant, kept when the segment has to be shortened. */
   best: number;
-  text: string; sees: string; people: number | null; position: 'left' | 'centre' | 'right' | null;
+  text: string; sees: string; people: number | null; position: number | null;
   camera: Camera; motion: number; light: number; print: string; loud: number; issues: string[];
   /** From the labelling request; absent until it has run. */
   uses?: string[]; interest?: number; note?: string;
@@ -32,9 +32,15 @@ export function segmentsOf(e: Evidence, looks: Look[], max = 40): { segments: Se
     const levels = e.loudness.slice(Math.floor(start * 10), Math.ceil(end * 10));
     const loud = levels.length ? Math.round(10 * Math.log10(mean(levels.map((d) => 10 ** (d / 10))))) : -90;
     const issues = [light < 32 && 'dark', light > 228 && 'overexposed', usual > 2 && mean(inside.map((l) => l.sharp)) < usual * 0.45 && 'soft', camera === 'shaky' && 'shaky', levels.some((d) => d > -3) && 'too loud', kind === 'speech' && loud < -40 && 'very quiet speech'].filter((x): x is string => Boolean(x));
-    return { n: 0, kind, start: r2(start), end: r2(end), best: r2(best.t + 0.125), text, sees: [...new Set(seen.map((f) => f.visible))].slice(0, 2).join(' / '), people: seen.length ? Math.max(...seen.map((f) => f.people)) : null, position: seen.find((f) => f.position)?.position ?? null, camera, motion: Math.round(mean(part.slice(1).map((l) => l.motion)) * 10) / 10, light: Math.round(light), print: best.print, loud, issues };
+    return { n: 0, kind, start: r2(start), end: r2(end), best: r2(best.t + 0.125), text, sees: [...new Set(seen.map((f) => f.visible))].slice(0, 2).join(' / '), people: seen.length ? Math.max(...seen.map((f) => f.people)) : null, position: seen.find((f) => f.position != null)?.position ?? null, camera, motion: Math.round(mean(part.slice(1).map((l) => l.motion)) * 10) / 10, light: Math.round(light), print: best.print, loud, issues };
   };
-  const speech = e.lines.filter((l) => l.end - l.start >= 0.6 && l.end - l.start <= 15 && l.text.split(' ').length >= 3).map((l) => { const t = tidy(e, l.start, l.end); return make('speech', t.start, t.end, l.text); });
+  // Rounding out to whole sentences can turn two lines into the same stretch. It is then one segment.
+  const talkParts: { start: number; end: number }[] = [];
+  for (const l of e.lines) {
+    const t = tidy(e, l.start, l.end), last = talkParts.at(-1);
+    if (last && t.start < last.end - 0.3) last.end = Math.max(last.end, t.end); else talkParts.push({ ...t });
+  }
+  const speech = talkParts.map((t) => ({ ...t, text: transcriptOf(e, t.start, t.end) })).filter((t) => t.end - t.start >= 0.6 && t.end - t.start <= 20 && t.text.split(' ').length >= 3).map((t) => make('speech', t.start, t.end, t.text));
   const picture = (e.shots.length ? e.shots : [{ id: 'S1', start: 0, end: e.duration }]).flatMap((s) => {
     // A frame at either edge can belong to the neighbouring shot.
     const from = s.start + 0.08, to = s.end - 0.08, parts = Math.max(1, Math.round((to - from) / 5));

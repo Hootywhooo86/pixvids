@@ -87,3 +87,10 @@ const bare = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
 export function isHot(style, word, t, emphasis) {
   return CAPTIONS[style].follow ? t >= word.t0 && t < word.t1 + 0.05 : emphasis.some((e) => bare(e) === bare(word.w));
 }
+
+/** Where to put the crop so a subject at `x` (0 left, 1 right) is in its middle, as far as the picture allows. */
+export function focusFor(x, aspect, width, height) {
+  const [w, h] = ASPECTS[aspect], seen = (w / h) / (width / height);
+  if (typeof x !== 'number' || !(seen < 0.98)) return 0.5;
+  return Math.round(Math.max(0, Math.min(1, (x - seen / 2) / (1 - seen))) * 100) / 100;
+}

@@ -211,8 +211,8 @@ export function toMoment(i: EngineInput, platform: Platform, c: Candidate, j: Ju
   const frames = e.frames.filter((x) => inside(x.t));
   const transcript = transcriptOf(e, start, end);
   const spoken = new Set(transcript.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []);
-  const places = frames.map((x) => x.position).filter(Boolean);
-  const position = places.length ? (['centre', 'left', 'right'] as const).map((p) => [p, places.filter((x) => x === p).length] as const).sort((x, y) => y[1] - x[1])[0][0] : null;
+  const places = frames.map((x) => x.position).filter((x) => x != null).sort((a, b) => a - b);
+  const position = places.length ? places[places.length >> 1] : null;
 
   return {
     start, end, verdict, baseScore: base,

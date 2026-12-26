@@ -166,3 +166,22 @@ test('bad timelines are refused', async () => {
   for (const bad of [{ ...t, items: [] }, { ...t, items: [{ ...t.items[0], out: 9999 }] }, { ...t, items: [t.items[0], t.items[0]] }, { ...t, items: [{ ...t.items[0], video: track }] }, { ...t, music: null, items: [t.items[0], { ...t.items[1], transition: { type: 'x[a];movie=/etc/passwd', duration: 1 } }] }])
     assert.equal((await a('PUT', `/api/versions/${v.id}`, { timeline: bad })).status, 400);
 });
+
+test('the crop follows the subject as far as the picture allows', async () => {
+  const { focusFor } = await import('../public/shared/edit.js');
+  assert.equal(focusFor(0.5, '9:16', 1920, 1080), 0.5);
+  assert.equal(focusFor(0.05, '9:16', 1920, 1080), 0);
+  const f = focusFor(0.73, '9:16', 1920, 1080), seen = 9 / 16 / (16 / 9);
+  assert.ok(Math.abs(f * (1 - seen) + seen / 2 - 0.73) < 0.01, 'the subject is in the middle of the crop');
+  assert.equal(focusFor(0.9, '9:16', 1080, 1920), 0.5, 'nothing to move when the shape already fits');
+});
+test('lines that round out to the same sentence are one segment', async () => {
+  const { segmentsOf } = await import('../src/montage/footage.ts');
+  const { assemble } = await import('../src/analysis/evidence.ts');
+  // One long sentence with a pause in it: it is heard as two lines, and is one thought.
+  const words = 'I had four hours to find eleven thousand dollars . or this whole bakery was gone for good .'.replaceAll(' .', '.').split(' ').map((w, i) => ({ w: i === 8 ? 'dollars' : w, t0: 1 + i * 0.4 + (i > 8 ? 1.2 : 0), t1: 1.35 + i * 0.4 + (i > 8 ? 1.2 : 0) }));
+  const e = assemble({ duration: 12, levels: Array(120).fill(-25), words, confidence: [0.9], cuts: [], frames: [], hasAudio: true, hasPicture: true, notes: [] });
+  const talk = segmentsOf(e, []).segments.filter((s) => s.kind === 'speech');
+  for (let i = 1; i < talk.length; i++) assert.ok(talk[i].start >= talk[i - 1].end - 0.3, 'no two speech segments cover the same words');
+  assert.equal(talk.map((s) => s.text).join(' '), words.map((w) => w.w).join(' '));
+});

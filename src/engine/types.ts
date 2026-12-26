@@ -61,7 +61,7 @@ export interface Moment {
     missingContext: string | null;
     platforms: { id: string; name: string; score: number; note: string }[];
     recommendedPlatform: { id: string; why: string };
-    position: 'left' | 'centre' | 'right' | null;
+    position: number | null;
     pauses: { start: number; end: number }[];
     checks: string[];
   };

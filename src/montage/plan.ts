@@ -1,5 +1,6 @@
 // Two AI steps and the rules around them. The model picks from a list; every time on the timeline is worked out here.
 import { MOODS, STRUCTURES, TRANSITIONS, beatShare, beatsIn, captionStyles, fitTransitions, layout, snapToBeats, totalOf, whyNotTrack } from '../../public/shared/montage.js';
+import { focusFor } from '../../public/shared/edit.js';
 import { clock } from '../analysis/evidence.ts';
 import type { Ai } from '../ai/provider.ts';
 import { int, list, obj, oneOf, text } from '../ai/schema.ts';
@@ -18,7 +19,7 @@ export interface MontageTimeline {
   captions: { style: string; y: number; emphasis: string[]; fixes: Record<string, string> };
   texts: { text: string; start: number; end: number; y: number }[];
 }
-export interface Footage { video: string; title: string; segments: Segment[] }
+export interface Footage { video: string; title: string; width?: number; height?: number; segments: Segment[] }
 export interface MusicTrack { id: string; title: string; artist: string; genre: string; moods: string[]; analysis: Track; status: string; platforms: string[]; commercial: boolean; expires_on: string | null; rights_confirmed_at: string | null }
 export interface MusicBrief { mood: string; energy: number; bpm_min: number; bpm_max: number; genre: string; why: string }
 interface Plan { name: string; structure: string; sequence: { id: string; role: (typeof ROLES)[number]; why: string }[]; music: MusicBrief; transition: string; caption_style: string; hook_text: string; why: string; differs: string }
@@ -68,6 +69,7 @@ How to sequence:
 - Keep a spoken story in the order it makes sense. Use picture segments to show what the speech is about, or to join two places.
 - Use every video that has something to add. Avoid more than two segments in a row from one video unless they are one spoken thought.
 - Never use two pictures that show the same thing. Avoid segments with problems unless nothing else does the job.
+- The lengths shown must add up: each version needs enough segments to fill the time asked for. Speech counts in full, a picture as 3 seconds at most.
 - Only use listed ids. Don't write times. why: at most 12 words each.
 Structures: ${Object.entries(STRUCTURES).map(([k, v]) => `${k} (${v})`).join(', ')}. before_after needs a visible or spoken change. promotional needs something being offered.
 music: what would suit it, as mood, energy 0 to 100, a tempo range in beats per minute and a genre. Never name a song.
@@ -103,7 +105,7 @@ const PACE: Record<string, number> = { energetic: 1.3, highlight_reel: 1.6, prom
 /** Turns a plan into a timeline that follows the rules. Says what it had to change. */
 export function arrange(plan: Plan, footage: Footage[], brief: Brief, music: MusicTrack | null): { timeline: MontageTimeline; notes: string[]; checks: { name: string; ok: boolean; detail: string }[] } {
   const pool = shortlist(footage, Infinity), notes: string[] = [];
-  const groups = twins(pool.map((x) => x.s));
+  const groups = twins(pool.map((x) => x.s)), sizes = new Map(footage.map((f) => [f.video, f]));
   const seen = new Set<string>(), shown = new Set<number>();
   let unknown = 0, repeats = 0;
   let picks = plan.sequence.flatMap((p) => {
@@ -155,7 +157,7 @@ export function arrange(plan: Plan, footage: Footage[], brief: Brief, music: Mus
   const items: Item[] = picks.map((x, i) => {
     const len = lengths.get(x) ?? x.s.end - x.s.start;
     const from = x.s.kind === 'speech' ? x.s.start : Math.max(x.s.start, Math.min(x.s.end - len, x.s.best - len / 2));
-    return { id: `i${i + 1}`, video: x.video, segment: x.s.n, in: r3(from), out: r3(from + len), focus: { left: 0.25, centre: 0.5, right: 0.75 }[x.s.position ?? 'centre'], fit: 'crop', volume: x.s.kind === 'speech' ? 1 : x.s.uses?.includes('reaction') ? 0.6 : music ? 0 : 0.5, transition: null, role: x.role, why: x.why };
+    return { id: `i${i + 1}`, video: x.video, segment: x.s.n, in: r3(from), out: r3(from + len), focus: focusFor(x.s.position, brief.aspect, sizes.get(x.video)?.width ?? 16, sizes.get(x.video)?.height ?? 9), fit: 'crop', volume: x.s.kind === 'speech' ? 1 : x.s.uses?.includes('reaction') ? 0.6 : music ? 0 : 0.5, transition: null, role: x.role, why: x.why };
   });
   const by = new Map(items.map((it, i) => [it, picks[i].s]));
   const isSpeech = (it: Item) => by.get(it)!.kind === 'speech';
@@ -193,7 +195,7 @@ export function arrange(plan: Plan, footage: Footage[], brief: Brief, music: Mus
   const troubled = picks.filter((x) => x.s.issues.length).length;
   const checks = [
     { name: 'Opening', ok: Boolean(first && (first.uses?.includes('opening') || (first.interest ?? 0) >= 60)), detail: first ? `Starts on: ${first.note || first.text.slice(0, 60) || first.sees.slice(0, 60)}` : 'Nothing to open on.' },
-    { name: 'Length', ok: Math.abs(total - target) <= target * 0.15, detail: `${total.toFixed(1)}s of the ${target}s you asked for.${total < target * 0.85 ? ' There was no more usable footage in this plan.' : ''}` },
+    { name: 'Length', ok: Math.abs(total - target) <= target * 0.15, detail: `${total.toFixed(1)}s of the ${target}s you asked for.${total < target * 0.85 ? ' The plan used less footage than you asked for. Add pieces from Footage, or make new versions.' : ''}` },
     { name: 'Variety', ok: used === footage.length, detail: `Uses ${used} of ${footage.length} video${footage.length > 1 ? 's' : ''} and ${items.length} different segments.` },
     { name: 'Ending', ok: picks.at(-1)?.role === 'ending', detail: picks.at(-1)?.role === 'ending' ? 'Finishes on a segment chosen to end it.' : 'No segment was chosen as an ending.' },
     { name: 'Picture quality', ok: troubled === 0, detail: troubled ? `${troubled} segment${troubled > 1 ? 's have' : ' has'} a problem: ${[...new Set(picks.flatMap((x) => x.s.issues))].join(', ')}.` : 'No dark, soft or shaky segments.' },
