@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixvids — Viral moments, but chunkier.</title>
+<meta name="description" content="Pixvids is the 128bit family's pixel-art AI video editor: drop in a long video or stream VOD, AI finds the viral moments, auto-clips them with pixel captions and effects, and exports vertical shorts that pop. Coming soon.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0b16; --panel:#141428; --purple:#a78bfa; --purple-deep:#6d28d9;
+    --orange:#ff9f1c; --orange-deep:#b45309; --red:#ff5d5d; --yellow:#facc15;
+    --green:#4ade80; --ink:#f4f1ff; --muted:#9a97b8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;overflow-x:hidden}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background-image:radial-gradient(rgba(167,139,250,.08) 1px, transparent 1px);background-size:22px 22px}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px;position:relative;z-index:1}
+  nav{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
+  .logo{display:flex;align-items:center;gap:12px;font-family:'Press Start 2P',monospace;font-size:15px}
+  .logo-mark{width:34px;height:34px;background:var(--purple-deep);display:grid;place-items:center;font-size:14px;color:#fff;box-shadow:0 4px 0 #3b0f73,4px 0 0 #3b0f73,-4px 0 0 #3b0f73,0 -4px 0 #3b0f73;image-rendering:pixelated}
+  .badge{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--bg);background:var(--yellow);padding:8px 10px;letter-spacing:1px;box-shadow:0 4px 0 #a16207}
+  header{text-align:center;padding:52px 0 30px}
+  .eyebrow{font-family:'Press Start 2P',monospace;font-size:10px;color:var(--purple);letter-spacing:2px;margin-bottom:26px}
+  h1{font-family:'Press Start 2P',monospace;font-size:clamp(22px,5.5vw,44px);line-height:1.35;margin-bottom:24px;text-shadow:0 4px 0 #1a1a33,4px 0 0 #1a1a33}
+  h1 .p{color:var(--purple)} h1 .o{color:var(--orange)}
+  .sub{color:var(--muted);font-size:18px;max-width:640px;margin:0 auto 20px;line-height:1.6}
+  .try{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--orange);letter-spacing:1px;margin-bottom:26px}
+  .editor{background:var(--panel);border:3px solid #2a2a4a;box-shadow:8px 8px 0 #000;margin-bottom:36px}
+  .screen-wrap{position:relative;background:#000;border-bottom:3px solid #2a2a4a}
+  canvas#screen{display:block;width:100%;aspect-ratio:16/9;image-rendering:pixelated}
+  .caption{position:absolute;left:0;right:0;bottom:8%;text-align:center;pointer-events:none;padding:0 12px}
+  .caption span{display:inline-block;font-family:'Press Start 2P',monospace;line-height:1.5}
+  .caption.chunky span{font-size:clamp(11px,2.6vw,20px);color:#fff;background:rgba(11,11,22,.78);padding:10px 14px;box-shadow:0 4px 0 #000}
+  .caption.chunky b{color:var(--yellow)}
+  .caption.arcade span{font-size:clamp(11px,2.6vw,20px);color:var(--yellow);text-shadow:3px 3px 0 var(--purple-deep),-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000}
+  .caption.arcade b{color:var(--orange)}
+  .caption.karaoke span{font-size:clamp(11px,2.6vw,19px);color:#fff;background:rgba(109,40,217,.85);padding:10px 14px;box-shadow:0 4px 0 #3b0f73}
+  .caption.karaoke b{color:var(--green)}
+  .viral-pop{position:absolute;top:14px;right:14px;font-family:'Press Start 2P',monospace;font-size:10px;color:var(--bg);background:var(--orange);padding:8px 10px;box-shadow:0 4px 0 var(--orange-deep);display:none}
+  .viral-pop.show{display:block;animation:pop .35s steps(3)}
+  @keyframes pop{0%{transform:scale(.6)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+  .clipinfo{padding:16px 18px 0;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline}
+  .clipinfo .title{font-weight:800;font-size:17px}
+  .clipinfo .meta{color:var(--muted);font-size:13px;margin-top:4px}
+  .clipinfo .meta b{color:var(--yellow)}
+  .score{font-family:'Press Start 2P',monospace;font-size:11px;color:var(--orange)}
+  .timeline{margin:16px 18px 0}
+  .tl-label{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--muted);letter-spacing:1px;margin-bottom:8px;display:flex;justify-content:space-between}
+  .tl{position:relative;height:64px;background:#0b0b16;border:3px solid #2a2a4a;cursor:pointer;overflow:hidden}
+  .tl .wave{position:absolute;inset:0;display:flex;align-items:center;gap:2px;padding:0 4px}
+  .tl .wave i{flex:1;background:#2a2a4a;display:block;min-width:2px}
+  .tl .wave i.hot{background:var(--purple-deep)}
+  .tl .range{position:absolute;top:0;bottom:0;background:rgba(255,159,28,.18);border-left:3px solid var(--orange);border-right:3px solid var(--orange);display:none}
+  .tl .marker{position:absolute;top:4px;width:14px;height:14px;margin-left:-7px;background:var(--yellow);box-shadow:0 3px 0 #a16207;cursor:pointer;z-index:3}
+  .tl .marker:hover,.tl .marker.sel{background:var(--orange)}
+  .tl .playhead{position:absolute;top:0;bottom:0;width:4px;margin-left:-2px;background:var(--red);z-index:4;pointer-events:none}
+  .controls{display:flex;align-items:center;gap:12px;padding:16px 18px;flex-wrap:wrap}
+  .cbtn{font-family:'Press Start 2P',monospace;font-size:11px;height:46px;padding:0 16px;background:#1f1f3a;color:var(--ink);border:3px solid #2a2a4a;cursor:pointer;box-shadow:0 4px 0 #000}
+  .cbtn:hover{background:#2a2a4a}
+  .cbtn.play{background:var(--purple-deep);color:#fff;border-color:#3b0f73;width:64px;padding:0}
+  .cbtn.export{background:var(--orange);color:#1a1000;border-color:var(--orange-deep);margin-left:auto}
+  .cbtn.export:disabled{opacity:.55;cursor:wait}
+  .clock{font-family:'Press Start 2P',monospace;font-size:10px;color:var(--muted)}
+  .exportbar{height:14px;background:#0b0b16;border:3px solid #2a2a4a;margin:0 18px;display:none}
+  .exportbar.show{display:block}
+  .exportbar i{display:block;height:100%;width:0%;background:repeating-linear-gradient(90deg,var(--orange) 0 10px,#e08a10 10px 20px)}
+  .exportmsg{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--green);margin:10px 18px 0;display:none;line-height:1.7}
+  .exportmsg.show{display:block}
+  .moments{border-top:3px solid #2a2a4a;padding:18px;margin-top:16px}
+  .moments h2{font-family:'Press Start 2P',monospace;font-size:11px;color:var(--purple);margin-bottom:14px}
+  .moment{display:flex;gap:12px;align-items:center;padding:12px 10px;border:3px solid transparent;cursor:pointer}
+  .moment:hover{background:#1a1a33}
+  .moment.active{border-color:var(--purple-deep);background:#1a1a33}
+  .moment .thumb{width:64px;height:40px;flex-shrink:0;display:grid;place-items:center;font-size:18px;border:3px solid #2a2a4a}
+  .moment .info{flex:1;min-width:0}
+  .moment .name{font-weight:800;font-size:14px}
+  .moment .meta{color:var(--muted);font-size:12px;margin-top:3px}
+  .moment .mscore{font-family:'Press Start 2P',monospace;font-size:10px;color:var(--orange);flex-shrink:0}
+  .moment .done{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--green);flex-shrink:0}
+  .styles{padding:0 18px 18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .styles .lbl{font-family:'Press Start 2P',monospace;font-size:9px;color:var(--muted);letter-spacing:1px}
+  .sbtn{font-family:'Press Start 2P',monospace;font-size:10px;padding:12px 14px;background:#1f1f3a;color:var(--ink);border:3px solid #2a2a4a;cursor:pointer;box-shadow:0 4px 0 #000}
+  .sbtn.sel{border-color:var(--orange);color:var(--orange)}
+  .quest{background:#1f1f3a;padding:14px 18px;margin:0 18px 18px;font-size:13px;line-height:1.6}
+  .quest b{color:var(--orange)}
+  .quest .bar{height:10px;background:#0b0b16;margin-top:8px}
+  .quest .bar i{display:block;height:100%;background:var(--orange);width:0%;transition:width .3s}
+  .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;padding:10px 0 36px}
+  .feat{background:var(--panel);border:3px solid #2a2a4a;padding:20px}
+  .feat h3{font-family:'Press Start 2P',monospace;font-size:11px;margin-bottom:10px;color:var(--purple)}
+  .feat p{color:var(--muted);font-size:14px;line-height:1.6}
+  .waitlist{background:var(--panel);border:3px solid #2a2a4a;padding:28px;text-align:center;margin-bottom:40px}
+  .waitlist h2{font-family:'Press Start 2P',monospace;font-size:14px;margin-bottom:12px}
+  .waitlist p{color:var(--muted);font-size:14px;margin-bottom:18px;line-height:1.6}
+  .waitlist form{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .waitlist input{font-family:'Inter',sans-serif;font-size:15px;padding:13px 16px;background:#0b0b16;color:var(--ink);border:3px solid #2a2a4a;min-width:min(320px,100%)}
+  .waitlist button{font-family:'Press Start 2P',monospace;font-size:11px;padding:13px 18px;background:var(--purple-deep);color:#fff;border:3px solid #3b0f73;cursor:pointer;box-shadow:0 4px 0 #000}
+  .joined{font-family:'Press Start 2P',monospace;font-size:11px;color:var(--green);display:none;line-height:1.8}
+  footer{text-align:center;color:var(--muted);font-size:13px;padding:10px 0 44px;line-height:1.8}
+  footer .pix{font-family:'Press Start 2P',monospace;font-size:9px;letter-spacing:1px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="logo"><div class="logo-mark">✂</div>PIXVIDS</div>
+    <div class="badge">COMING SOON</div>
+  </nav>
+
+  <header>
+    <div class="eyebrow">THE 128BIT FAMILY PRESENTS</div>
+    <h1>VIRAL MOMENTS,<br>BUT <span class="p">CHUNKIER</span><span class="o">.</span></h1>
+    <p class="sub">Drop in a long video or stream VOD. Pixvids' AI scans the whole thing, flags the moments most likely to blow up, auto-clips them with pixel captions and effects, and exports vertical shorts that pop.</p>
+    <div class="try">▼ TRY THE EDITOR MOCK — THE AI ALREADY FOUND 4 MOMENTS ▼</div>
+  </header>
+
+  <section class="editor" aria-label="Pixvids editor mock">
+    <div class="screen-wrap">
+      <canvas id="screen" width="480" height="270"></canvas>
+      <div class="viral-pop" id="viralPop">★ VIRAL MOMENT ★</div>
+      <div class="caption chunky" id="caption"><span>NO WAY HE <b>ACTUALLY</b> HIT THAT</span></div>
+    </div>
+
+    <div class="clipinfo">
+      <div>
+        <div class="title" id="clipTitle">Pick a moment the AI flagged</div>
+        <div class="meta" id="clipMeta">Source: <b>friday-stream-vod.mp4</b> · 12:00 long · AI scan complete</div>
+      </div>
+      <div class="score" id="clipScore"></div>
+    </div>
+
+    <div class="timeline">
+      <div class="tl-label"><span>TIMELINE — ★ = AI VIRAL FLAG</span><span id="tlClock">0:00 / 12:00</span></div>
+      <div class="tl" id="tl">
+        <div class="wave" id="wave"></div>
+        <div class="range" id="range"></div>
+        <div class="playhead" id="playhead" style="left:0%"></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="cbtn play" id="playBtn" aria-label="Play or pause">▶</button>
+      <button class="cbtn" id="scanBtn">⌖ AI SCAN</button>
+      <span class="clock" id="clock">0:00</span>
+      <button class="cbtn export" id="exportBtn">EXPORT CLIP ⬆</button>
+    </div>
+    <div class="exportbar" id="exportBar"><i id="exportFill"></i></div>
+    <div class="exportmsg" id="exportMsg"></div>
+
+    <div class="moments">
+      <h2>★ AI-FLAGGED MOMENTS</h2>
+      <div id="momentList"></div>
+    </div>
+
+    <div class="styles">
+      <span class="lbl">CAPTION STYLE:</span>
+      <button class="sbtn sel" data-style="chunky">CHUNKY</button>
+      <button class="sbtn" data-style="arcade">ARCADE</button>
+      <button class="sbtn" data-style="karaoke">KARAOKE</button>
+    </div>
+
+    <div class="quest">
+      <b>QUEST:</b> Clip 3 viral moments → <b>+25 XP</b> into 128bitlife
+      <div class="bar"><i id="questFill"></i></div>
+      <span id="questText">0 / 3 moments exported</span>
+    </div>
+  </section>
+
+  <section class="features">
+    <div class="feat"><h3>⌖ AI MOMENT HUNTER</h3><p>Big reactions, clutch plays, funny beats, chat going feral — Pixvids scans hours of footage and scores every moment for viral potential, so you never scrub a VOD by hand again.</p></div>
+    <div class="feat"><h3>✂ AUTO-CLIP + REFRAME</h3><p>One tap trims the moment, reframes it vertical for Shorts, Reels and TikTok, and keeps the action centred. Tweak the in and out points on a chunky pixel timeline.</p></div>
+    <div class="feat"><h3>💬 PIXEL CAPTIONS</h3><p>Auto-captions in bold pixel styles that pop off the screen — chunky, arcade, karaoke word-by-word. Effects, zooms and transitions to match.</p></div>
+    <div class="feat"><h3>🏆 XP FOR CREATING</h3><p>Every finished clip and posting streak pays XP into 128bitlife, the family hub. Editing stops being a chore and becomes a quest chain.</p></div>
+  </section>
+
+  <section class="waitlist">
+    <h2>JOIN THE WAITLIST</h2>
+    <p>Pixvids is in the workshop. Drop your email and we'll ping you when the first build is ready to clip.</p>
+    <form id="waitForm" action="https://formspree.io/f/YOUR_FORM_ID" method="POST">
+      <input type="email" name="email" placeholder="you@example.com" required aria-label="Email address">
+      <button type="submit">SIGN ME UP</button>
+    </form>
+    <div class="joined" id="joined">★ YOU'RE ON THE LIST ★<br>+10 XP (eventually)</div>
+  </section>
+
+  <footer>
+    <div class="pix">PIXVIDS · PART OF THE 128BIT FAMILY</div>
+    Pixflow is for watching. Pixvids is for creating. 128bitmusic is for listening.<br>
+    Built one pixel at a time. 🕹️
+  </footer>
+</div>
+
+<script>
+(function(){
+  var DUR = 720;               // fake VOD length, seconds (12:00)
+  var SPEED = 12;              // mock playback speed multiplier
+  var moments = [
+    {t:96,  len:28, score:94, name:"The impossible clutch",   tag:"CLUTCH PLAY",  emoji:"🎯", hue:"#6d28d9", cap:'NO WAY HE <b>ACTUALLY</b> HIT THAT'},
+    {t:248, len:22, score:88, name:"Chat loses its mind",     tag:"BIG REACTION", emoji:"😱", hue:"#b45309", cap:'CHAT WENT <b>ABSOLUTELY FERAL</b>'},
+    {t:431, len:31, score:91, name:"The funniest death ever", tag:"FUNNY BEAT",   emoji:"💀", hue:"#0e7490", cap:'HE WALKED <b>STRAIGHT</b> INTO IT'},
+    {t:612, len:26, score:97, name:"Final boss, 1 HP left",   tag:"CLUTCH PLAY",  emoji:"👑", hue:"#be123c", cap:'<b>1 HP.</b> ONE. HIT. POINT.'}
+  ];
+  var exported = {};
+  var sel = -1, playing = false, pos = 0, lastTs = null;
+
+  var $ = function(id){ return document.getElementById(id); };
+  var tl=$("tl"), wave=$("wave"), range=$("range"), playhead=$("playhead");
+  var playBtn=$("playBtn"), clock=$("clock"), tlClock=$("tlClock");
+  var caption=$("caption"), viralPop=$("viralPop");
+
+  function fmt(s){ s=Math.max(0,Math.floor(s)); return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2); }
+  function pct(s){ return (s/DUR*100)+"%"; }
+
+  // waveform bars, taller near flagged moments
+  var bars = 90;
+  for(var i=0;i<bars;i++){
+    var t = i/bars*DUR, h = 14 + Math.random()*26, hot=false;
+    moments.forEach(function(m){ if(Math.abs(t-m.t)<m.len){ h = 40+Math.random()*20; hot=true; } });
+    var b=document.createElement("i"); b.style.height=h+"px"; if(hot)b.className="hot";
+    wave.appendChild(b);
+  }
+  // markers
+  moments.forEach(function(m,idx){
+    var mk=document.createElement("div"); mk.className="marker"; mk.id="marker"+idx;
+    mk.style.left=pct(m.t); mk.title=m.name+" — viral score "+m.score;
+    mk.addEventListener("click",function(ev){ ev.stopPropagation(); select(idx,true); });
+    tl.appendChild(mk);
+  });
+  // moment list
+  var list=$("momentList");
+  moments.forEach(function(m,idx){
+    var row=document.createElement("div"); row.className="moment"; row.id="moment"+idx;
+    row.innerHTML='<div class="thumb" style="background:'+m.hue+'">'+m.emoji+'</div>'+
+      '<div class="info"><div class="name">'+m.name+'</div>'+
+      '<div class="meta">'+m.tag+' · starts '+fmt(m.t)+' · '+m.len+'s clip</div></div>'+
+      '<div class="done" id="done'+idx+'"></div>'+
+      '<div class="mscore">★ '+m.score+'</div>';
+    row.addEventListener("click",function(){ select(idx,true); });
+    list.appendChild(row);
+  });
+
+  function select(idx,jump){
+    sel=idx; var m=moments[idx];
+    moments.forEach(function(_,i){
+      $("moment"+i).classList.toggle("active",i===idx);
+      $("marker"+i).classList.toggle("sel",i===idx);
+    });
+    range.style.display="block";
+    range.style.left=pct(m.t); range.style.width=(m.len/DUR*100)+"%";
+    $("clipTitle").textContent=m.name;
+    $("clipMeta").innerHTML="Clip: <b>"+fmt(m.t)+" – "+fmt(m.t+m.len)+"</b> · "+m.len+"s · auto-reframe 9:16 · pixel captions on";
+    $("clipScore").textContent="VIRAL SCORE ★ "+m.score;
+    caption.querySelector("span").innerHTML=m.cap;
+    viralPop.classList.remove("show"); void viralPop.offsetWidth; viralPop.classList.add("show");
+    if(jump){ pos=m.t; draw(); }
+  }
+
+  // scrub
+  tl.addEventListener("click",function(ev){
+    var r=tl.getBoundingClientRect();
+    pos=Math.min(DUR,Math.max(0,(ev.clientX-r.left)/r.width*DUR));
+    draw();
+  });
+
+  playBtn.addEventListener("click",function(){
+    playing=!playing; playBtn.textContent=playing?"❚❚":"▶"; lastTs=null;
+    if(playing) requestAnimationFrame(tick);
+  });
+  function tick(ts){
+    if(!playing) return;
+    if(lastTs!==null){ pos += (ts-lastTs)/1000*SPEED; }
+    lastTs=ts;
+    if(pos>=DUR){ pos=DUR; playing=false; playBtn.textContent="▶"; }
+    draw(); animate(ts);
+    if(playing) requestAnimationFrame(tick);
+  }
+
+  $("scanBtn").addEventListener("click",function(){
+    var btn=this; btn.disabled=true; btn.textContent="SCANNING…";
+    moments.forEach(function(_,i){ $("marker"+i).style.display="none"; });
+    setTimeout(function(){
+      moments.forEach(function(_,i){ $("marker"+i).style.display="block"; });
+      btn.disabled=false; btn.textContent="⌖ AI SCAN";
+      select(moments.reduce(function(best,m,i){ return m.score>moments[best].score?i:best; },0),true);
+    },900);
+  });
+
+  // caption styles
+  document.querySelectorAll(".sbtn").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      document.querySelectorAll(".sbtn").forEach(function(b){ b.classList.remove("sel"); });
+      btn.classList.add("sel");
+      caption.className="caption "+btn.dataset.style;
+    });
+  });
+
+  // export
+  $("exportBtn").addEventListener("click",function(){
+    if(sel<0){ select(3,true); }
+    var btn=this, m=moments[sel];
+    btn.disabled=true; btn.textContent="EXPORTING…";
+    $("exportBar").classList.add("show"); $("exportMsg").classList.remove("show");
+    var p=0;
+    var iv=setInterval(function(){
+      p+=Math.random()*16+6;
+      if(p>=100){
+        p=100; clearInterval(iv);
+        exported[sel]=true;
+        $("done"+sel).textContent="EXPORTED ✓";
+        var n=Object.keys(exported).length;
+        $("questFill").style.width=Math.min(100,n/3*100)+"%";
+        $("questText").textContent=n+" / 3 moments exported"+(n>=3?" — QUEST COMPLETE! +25 XP ★":"");
+        var msg=$("exportMsg");
+        msg.textContent="✓ "+m.name.toUpperCase()+" EXPORTED — 9:16 SHORT READY TO POST";
+        msg.classList.add("show");
+        btn.disabled=false; btn.textContent="EXPORT CLIP ⬆";
+        setTimeout(function(){ $("exportBar").classList.remove("show"); $("exportFill").style.width="0%"; },600);
+      }
+      $("exportFill").style.width=p+"%";
+    },140);
+  });
+
+  // pixel scene
+  var cv=$("screen"), ctx=cv.getContext("2d");
+  function animate(ts){
+    var W=cv.width,H=cv.height,t=(ts||0)/1000;
+    var sky=ctx.createLinearGradient(0,0,0,H);
+    sky.addColorStop(0,"#1a1040"); sky.addColorStop(1,"#3b1470");
+    ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#facc15"; ctx.fillRect(W-90,26,34,34);           // blocky sun
+    ctx.fillStyle="#241254";                                        // far hills
+    for(var x=0;x<W;x+=16){ var hh=60+Math.sin((x+t*14)/60)*22; ctx.fillRect(x,H-70-hh,16,hh+70); }
+    ctx.fillStyle="#170b38";                                        // near ground
+    ctx.fillRect(0,H-56,W,56);
+    ctx.fillStyle="#6d28d9";
+    for(var gx=-((t*60)%32);gx<W;gx+=32){ ctx.fillRect(gx,H-56,18,6); }
+    // runner sprite
+    var rx=110, ry=H-96+Math.abs(Math.sin(t*7))*-10, leg=Math.sin(t*14)>0?6:-6;
+    ctx.fillStyle="#ff9f1c"; ctx.fillRect(rx,ry,20,20);             // head
+    ctx.fillStyle="#a78bfa"; ctx.fillRect(rx+2,ry+20,16,22);        // body
+    ctx.fillStyle="#f4f1ff";
+    ctx.fillRect(rx+2,ry+42,7,16+leg); ctx.fillRect(rx+12,ry+42,7,16-leg);
+    ctx.fillStyle="rgba(0,0,0,.16)";                                // scanlines
+    for(var y=0;y<H;y+=4){ ctx.fillRect(0,y,W,2); }
+  }
+  function draw(){
+    playhead.style.left=pct(pos);
+    clock.textContent=fmt(pos);
+    tlClock.textContent=fmt(pos)+" / "+fmt(DUR);
+  }
+  select(0,false); pos=moments[0].t; draw(); animate(0);
+  setInterval(function(){ if(!playing) animate(performance.now()); },120);
+
+  // waitlist: local-confirm fallback while Formspree ID is a placeholder
+  $("waitForm").addEventListener("submit",function(ev){
+    if(this.action.indexOf("YOUR_FORM_ID")>-1){
+      ev.preventDefault();
+      this.style.display="none"; $("joined").style.display="block";
+    }
+  });
+})();
+</script>
+</body>
+</html>
