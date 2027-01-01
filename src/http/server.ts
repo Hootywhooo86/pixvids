@@ -147,6 +147,8 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
       res.writeHead(known ? e.status : 500, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: known ? e.message : 'Something went wrong.' }));
     });
   });
+  // A slow phone can be busy for longer than the usual five seconds, and would hang up on its own studio.
+  server.keepAliveTimeout = 65_000;
   await resume();
   for (const v of await s.db.service("select id, creator_id from videos where status = 'preparing'")) startPrepare(v.creator_id, v.id);
   for (const t of await s.db.service("select id, creator_id from tracks where status = 'preparing'")) startTrack(t.creator_id, t.id);
