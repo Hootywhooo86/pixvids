@@ -35,7 +35,9 @@ Files land in `dist/`, which isn't committed.
 
 ## What was tested
 
-Version 0.1.0, without a Windows PC or an Android phone at hand:
+Without a Windows PC or an Android phone at hand:
 
-- **Windows:** the installer and the app itself in Wine 12: install, upload, cut, play, export, close, open again, search by meaning.
-- **Android:** the engine from the APK (Node, database, ffmpeg) on emulated ARM with Android 14's own system libraries: upload, cut, export, download. In an Android 14 emulator the APK installs, opens and starts its engine, and reopens the page when Android ends it. The web view of that emulator crashes on every page, even in Android's own test app, so the studio's screens, the file picker and saving to `Movies/Pixvids` still need a try on a phone.
+- **Windows, 0.2.0:** in Wine, the installer over 0.1.0 (the old video was still there), then upload, following the speaker, marking applause, cutting silences, export, and the Updates section. In 0.1.0 also playing, opening again and search by meaning.
+- **Android, 0.2.0:** the engine from the APK on emulated ARM with Android 14's own system libraries: upload, marking applause, following the speaker, export. Its picture path matched the desktop's. Cutting silences was not tried there. Emulation is slow, so this says nothing about the speed of a phone.
+- **Android, 0.1.0:** in an Android 14 emulator the APK installs, opens and starts its engine, and reopens the page when Android ends it. The web view of that emulator crashes on every page, even in Android's own test app, so the studio's screens, the file picker and saving to `Movies/Pixvids` still need a try on a phone.
+- **Update notices:** the question to GitHub works, but the notice itself was only seen with made-up answers, as there is no release yet.
