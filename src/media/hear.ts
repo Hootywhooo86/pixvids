@@ -6,7 +6,7 @@ import { infer } from './models.ts';
 export type Heard = 'laughter' | 'applause' | 'cheering' | 'music';
 export interface HeardSpan { kind: Heard; start: number; end: number; /** The model's highest score, 0 to 1. */ sure: number }
 
-const RATE = 16000, FRAME = 400, HOP = 160, FFT = 512, BANDS = 64, PATCH = 96, BATCH = 16;
+const RATE = 16000, FRAME = 400, HOP = 160, FFT = 512, BANDS = 64, PATCH = 96, BATCH = 4;
 /** Seconds between two looks. Each look covers 0.96 seconds. */
 export const LOOK = 0.48;
 /** Crying sounds much like laughing. Where the model hears more of it, it isn't laughter. */

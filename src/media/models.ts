@@ -21,6 +21,7 @@ export async function infer(name: Name, data: Float32Array, dims: number[]): Pro
   const model = await sessions.get(name)!;
   const input = new ort.Tensor('float32', data, dims);
   const out = await model.run({ [model.inputNames[0]]: input });
-  const plain = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.data as Float32Array]));
-  return plain;
+  // The model runs on the server's own thread. Between two looks, whoever is using the studio gets their turn.
+  await new Promise((ok) => setImmediate(ok));
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.data as Float32Array]));
 }
