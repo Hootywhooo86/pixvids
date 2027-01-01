@@ -64,7 +64,8 @@ flowchart TB
 | Step | Does | Done by |
 |---|---|---|
 | Media | Probe, loudness every 100 ms, shot changes, frames | ffmpeg |
-| Speech | Words with times | Whisper on Groq |
+| Speech | Words with times, and which of them are "um" and "uh" | Whisper on Groq |
+| Reactions | Laughter, applause, cheering, music | YAMNet, on the device |
 | Vision | Visible facts per numbered frame. Expressions are described ("mouth open, hand on head"), never diagnosed ("devastated") | Vision model |
 | Content DNA | Weighted categories, format, tone, structure, themes | Text model, checked in code |
 | Retrieval | Playbook by meaning, category and platform; the creator's own preferences | Local embeddings, SQL |
@@ -76,8 +77,9 @@ flowchart TB
 **Why timestamps can't be invented:** models never write one. They answer with ids such as `L12`; code looks up the time.
 The transcript in a result is also copied from the evidence, not from a model's answer.
 
-**What the engine can't perceive.** Sound is measured (level, silence, pace), not recognised: laughter, applause and music are
-not identified. Frames are sampled, so a very short visual event between samples can be missed. Both lower confidence and are
+**What the engine can't perceive.** Of sounds, only level, pace, laughter, applause, cheering and music are known. In a test on
+labelled recordings, clear laughter was found 18 times out of 22 and applause 18 out of 19; laughter as loud as the talking over
+it only 10 times out of 22. Laughter can also be a laugh track: it shows a reaction in the recording, not what viewers will do. Frames are sampled, so a very short visual event between samples can be missed. Both lower confidence and are
 stated in the result.
 
 ### Four predictions and one fact
@@ -89,6 +91,18 @@ stated in the result.
 | Highly engaging | Hook, curiosity and retention together |
 | Viral potential | Overall score past the bar, no gate hit, confidence not low |
 | **Demonstrated performance** | Only `performance_snapshots`. The engine can't write it. |
+
+## Following and cleaning up
+
+Both are worked out from the video on the device, without an AI service, and both use one set of rules in `public/shared/edit.js`, so
+the preview and the export agree.
+
+- **Follow the speaker.** `media/faces.ts` finds faces five times a second. `analysis/follow.ts` links them into people by place,
+  and picks one at a time by how much their mouth moves while there is sound, with a price on switching. `cameraPath` turns that into
+  a camera: still while the speaker stays near the middle, a soft move when they leave it, a cut to someone else. Clips only.
+- **Clean up speech.** `cutsIn` finds silences by level, and fillers that the transcript marked. What is heard as laughter or
+  applause is left in, and each cut can be put back (`edit.spare`).
+- `services/senses.ts` keeps the answers beside the video (`faces.json`, `heard.json`). Faces are kept as places and sizes only.
 
 ## 4. Global and personal memory
 

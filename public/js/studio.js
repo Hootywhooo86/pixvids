@@ -73,7 +73,7 @@ export async function render(el, id) {
     source.heard = ears.found ?? [];
     soundLane.hidden = ears.state === 'done' && !source.heard.length;
     replace(soundLane, ears.state === 'failed' ? h('button.btn.link', { onclick: (e) => { e.stopPropagation(); listenIn('?retry=1'); } }, 'Could not listen for reactions. Try again')
-      : source.heard.map((s) => { const [icon, name] = SOUNDS[s.kind], say = `${s.sure < 0.35 && s.kind !== 'music' ? 'Probably ' + name.toLowerCase() : name}, ${clock(s.start)} to ${clock(s.end)}`; return h('button', { className: `heard ${s.kind}`, style: { left: pct(s.start), width: pct(s.end - s.start) }, title: say, 'aria-label': say, onclick: (e) => { e.stopPropagation(); player.seek(s.start); } }, pixel(icon, 20)); }));
+      : source.heard.filter((s) => s.kind !== 'cheering' || !source.heard.some((x) => x.kind === 'applause' && x.start < s.end && x.end > s.start)).map((s) => { const both = s.kind === 'applause' && source.heard.some((x) => x.kind === 'cheering' && x.start < s.end && x.end > s.start), [icon, name] = both ? ['clap', 'Applause and cheering'] : SOUNDS[s.kind], say = `${s.sure < 0.35 && s.kind !== 'music' ? 'Probably ' + name.toLowerCase() : name}, ${clock(s.start)} to ${clock(s.end)}`; return h('button', { className: `heard ${s.kind}`, style: { left: pct(s.start), width: pct(s.end - s.start) }, title: say, 'aria-label': say, onclick: (e) => { e.stopPropagation(); player.seek(s.start); } }, pixel(icon, 20)); }));
     refresh();
   }
   listenIn();
@@ -243,7 +243,7 @@ export async function render(el, id) {
       !data.evidence ? h('p.small.muted', 'Finding "um" and "uh" needs a transcript. Analyse the video first. Silences work without one.') : !data.evidence.fillers ? h('p.small.muted', 'This transcript was made before Pixvids wrote down "um" and "uh". Analyse the video again to find them.') : null,
       cuts.length ? h('ul.cuts', cuts.map((x) => h('li', { className: x.off ? 'off' : '' }, h('button.btn.link', { title: 'Play from just before', onclick: () => { player.seek(Math.max(c.start_s, x.in - 1)); player.video.play(); } }, fine(x.in)), h('span', `${x.kind === 'pause' ? 'Silence' : `"${x.text}"`}, ${(x.out - x.in).toFixed(1)}s`),
         h('button.btn.link', { onclick: () => { e.spare = x.off ? e.spare.filter((t) => t < x.in - 0.06 || t > x.out + 0.06) : [...(e.spare ?? []), Math.round((x.in + x.out) * 50) / 100]; save(); } }, x.off ? 'Cut it' : 'Put it back')))) : null,
-      cuts.length ? h('p.small.muted', 'Laughter and applause are never cut.') : null);
+      cuts.length ? h('p.small.muted', 'Where Pixvids hears laughter or applause, nothing is cut.') : null);
     const now = cleanBody.querySelector('.cuts');
     if (now) now.scrollTop = list;
   }

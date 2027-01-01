@@ -9,6 +9,8 @@ JSON in and out. Errors are `{ "error": "a sentence for people" }` with 400 (wro
 | `GET /api/setup` | Settings the studio needs: categories, platforms, scoring, AI status |
 | `POST /api/session` | Sign in with `{ accessToken }` from the 128bit account service. `DELETE` signs out |
 | `GET /api/health` | Is it running |
+| `PUT /api/settings/ai` | The AI key: `{ key }`, empty to remove it. Only on someone's own device |
+| `GET /api/updates`, `PUT /api/updates` | Is there a newer version (`?now=1` looks at once); `{ on }` switches the daily look. Only on someone's own device |
 
 ## Videos and music files
 
@@ -21,6 +23,8 @@ Create the record, then send the bytes in order. A 409 or a repeated part is saf
 | `GET /api/videos`, `GET /api/videos/:id` | List; one with its analysis, moments and clips |
 | `PATCH`, `DELETE /api/videos/:id` | Rename; delete with everything made from it |
 | `PUT /api/videos/:id/dna` | Correct the Content DNA: `{ categories: [{ id, share }] }` |
+| `GET /api/videos/:id/sounds` | Laughter, applause, cheering and music: `{ state: "done" \| "working" \| "failed", found, progress }`. Ask again while it works; `?retry=1` after a failure |
+| `GET /api/videos/:id/follow?start=&end=` | Who to follow between two times, answered the same way |
 | `GET /api/media/(videos\|exports\|tracks)/:id/(play\|strip\|signals\|download)` | Files |
 
 ## Moments and clips

@@ -5,5 +5,6 @@
 - **Electron** and **Chromium** (Windows): MIT and others; see `LICENSES.chromium.html` beside the app.
 - **Node.js** (MIT), **ICU** (Unicode License), **OpenSSL** (Apache 2.0), **SQLite** (public domain), **c-ares** (MIT), **zlib** (Zlib). The Android builds come from https://github.com/termux/termux-packages.
 - **PGlite** and **PostgreSQL**: Apache 2.0 and the PostgreSQL License. **pgvector**: PostgreSQL License.
-- **Transformers.js** (Apache 2.0), **ONNX Runtime** (MIT), **sharp** (Apache 2.0) and **libvips** (LGPL 3 or later): Windows only.
+- **YuNet** by Shiqi Yu (MIT) finds faces and **YAMNet** by Google (Apache 2.0) recognises sounds. See `models/README.md`. **ONNX Runtime** (MIT, Copyright Microsoft Corporation) runs them.
+- **Transformers.js** (Apache 2.0), **sharp** (Apache 2.0) and **libvips** (LGPL 3 or later): Windows only.
 - Fonts **Press Start 2P**, **Jersey 15** and **Inter**: SIL Open Font License 1.1. The licence texts are in `public/fonts`.

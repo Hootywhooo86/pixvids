@@ -31,7 +31,8 @@ see [apps/](apps/README.md).
 
 | Works | Doesn't yet |
 |---|---|
-| Moment detection with reasons and scores, clip editor, four caption styles, MP4 export | Following a subject as it moves in the frame |
+| Moment detection with reasons and scores, clip editor, four caption styles, MP4 export | Following the speaker in montages; clips do it |
+| The picture follows whoever seems to be talking; one tap cuts silences, "um" and "uh"; laughter, applause, cheering and music are marked | Telling for certain who talks: it goes by faces and moving mouths |
 | [Montage Studio](docs/MONTAGE.md): several videos, up to three versions, beat matching, licence checks | A built-in music library |
 | Creator Intelligence, shared playbook, learning from choices and results | Reading results from platforms; you type them in |
 | Sign-in with 128bit accounts (tested with a stand-in) | Family feed, streaks, quests and XP |
