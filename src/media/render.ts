@@ -5,7 +5,7 @@ import { ROOT } from '../config.ts';
 import { ASPECTS, CAPTIONS, captionsFrom, isHot } from '../../public/shared/edit.js';
 import { inFilter, input, run } from './ffmpeg.ts';
 
-export interface Segment { file: string; hasAudio: boolean; in: number; out: number; focus: number; fit: 'crop' | 'blur'; volume?: number; transition?: { type: string; duration: number } | null }
+export interface Segment { file: string; hasAudio: boolean; in: number; out: number; focus: number; fit: 'crop' | 'blur'; /** Where the crop is over time, when it moves. Times are the source's. */ path?: { t0: number; t1: number; a: number; b: number }[]; /** What stays between `in` and `out`, when something in the middle is cut. */ parts?: { in: number; out: number }[]; volume?: number; transition?: { type: string; duration: number } | null }
 export interface OutWord { w: string; t0: number; t1: number }
 export interface Timeline {
   aspect: string; height: number; fps: number;
@@ -60,23 +60,55 @@ export function subtitles(t: Pick<Timeline, 'captions' | 'texts'>, w: number, h:
   return `[Script Info]\nScriptType: v4.00+\nPlayResX: ${w}\nPlayResY: ${h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n${styles.join('\n')}\n\n[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n${events.join('\n')}\n`;
 }
 
+/** Picks by time, as an ffmpeg expression. Halved at every step, because ffmpeg won't follow a hundred conditions inside each other. */
+const byTime = (items: { from: number; say: string }[]): string => {
+  if (items.length === 1) return items[0].say;
+  const half = items.length >> 1;
+  return `if(lt(t,${items[half].from.toFixed(3)}),${byTime(items.slice(0, half))},${byTime(items.slice(half))})`;
+};
+/** Frame times are rounded, so a change is asked for a moment early and lands on its own frame. */
+const EARLY = 0.004;
+/** The camera's path. `from`: the time of the source that the input starts at. */
+export const pathExpression = (path: NonNullable<Segment['path']>, from: number) => byTime(path.map(({ t0, t1, a, b }) => ({
+  from: t0 - from - EARLY, say: Math.abs(a - b) < 0.0005 ? a.toFixed(4) : `(${a.toFixed(4)}+(${(b - a).toFixed(4)})*clip((t-(${(t0 - from).toFixed(3)}))/${(t1 - t0).toFixed(3)},0,1))`,
+})));
+/** For each time of the input: how much was cut before it, or -1 inside a cut. */
+function cutExpression(parts: { in: number; out: number }[], from: number) {
+  let gone = 0;
+  return byTime(parts.flatMap((p, i) => {
+    if (i) gone += p.in - parts[i - 1].out;
+    return [{ from: p.in - from - EARLY, say: gone.toFixed(3) }, ...(i + 1 < parts.length ? [{ from: p.out - from - EARLY, say: '-1' }] : [])];
+  }));
+}
+const lengthOf = (s: Pick<Segment, 'in' | 'out' | 'parts'>) => (s.parts ? s.parts.reduce((n, p) => n + p.out - p.in, 0) : s.out - s.in);
+
 /** Transitions overlap the two clips, so the finished video is shorter by their lengths. */
-export const timelineLength = (segments: Pick<Segment, 'in' | 'out' | 'transition'>[]) => segments.reduce((s, x, i) => s + (x.out - x.in) - (i && x.transition ? x.transition.duration : 0), 0);
+export const timelineLength = (segments: Pick<Segment, 'in' | 'out' | 'parts' | 'transition'>[]) => segments.reduce((s, x, i) => s + lengthOf(x) - (i && x.transition ? x.transition.duration : 0), 0);
 
 export function graph(t: Timeline, w: number, h: number, subs: string | null): { inputs: string[]; filter: string } {
   const inputs: string[] = [], f: string[] = [];
   let n = 0;
   t.segments.forEach((s, i) => {
-    const len = s.out - s.in;
-    inputs.push(...input(s.file, s.in, len));
+    const len = lengthOf(s), cut = s.parts && s.parts.length > 1 ? cutExpression(s.parts, s.in) : null;
+    // One read of the file however many cuts there are: a read for each would need gigabytes of memory.
+    inputs.push(...input(s.file, s.in, s.out - s.in));
     const v = n++;
-    const cover = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-ow)*${s.focus.toFixed(3)}:(ih-oh)/2`;
-    const tail = `setsar=1,fps=${t.fps},format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration=${len.toFixed(3)},setpts=PTS-STARTPTS,settb=AVTB[v${i}]`;
+    const moving = s.path?.filter((p) => p.t1 > s.in && p.t0 < s.out);
+    const cover = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:'(iw-ow)*${moving?.length ? pathExpression(moving, s.in) : s.focus.toFixed(3)}':(ih-oh)/2`;
+    const head = cut ? `select='gte(${cut},0)',` : '', close = cut ? `setpts='PTS-(${cut.replaceAll('lt(t,', 'lt(T,')})/TB',` : '';
+    const tail = `${close}setsar=1,fps=${t.fps},format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration=${len.toFixed(3)},setpts=PTS-STARTPTS,settb=AVTB[v${i}]`;
     f.push(s.fit === 'blur'
-      ? `[${v}:v:0]split[a${i}][b${i}];[a${i}]${cover},gblur=sigma=${Math.round(w / 40)},eq=brightness=-0.15[bg${i}];[b${i}]scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg${i}];[bg${i}][fg${i}]overlay=(W-w)/2:(H-h)/2,${tail}`
-      : `[${v}:v:0]${cover},${tail}`);
+      ? `[${v}:v:0]${head}split[a${i}][b${i}];[a${i}]${cover},gblur=sigma=${Math.round(w / 40)},eq=brightness=-0.15[bg${i}];[b${i}]scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg${i}];[bg${i}][fg${i}]overlay=(W-w)/2:(H-h)/2,${tail}`
+      : `[${v}:v:0]${head}${cover},${tail}`);
+    let sound = `${v}:a:0`;
+    if (s.hasAudio && cut) {
+      const ids = s.parts!.map((_, k) => `c${i}_${k}`);
+      f.push(`[${v}:a:0]aresample=48000,apad,asplit=${ids.length}${ids.map((d) => `[${d}]`).join('')}`);
+      s.parts!.forEach((p, k) => { const l = p.out - p.in; f.push(`[${ids[k]}]atrim=start=${(p.in - s.in).toFixed(3)}:duration=${l.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, l - 0.01).toFixed(3)}:d=0.01[d${ids[k]}]`); });
+      f.push(`${ids.map((d) => `[d${d}]`).join('')}concat=n=${ids.length}:v=0:a=1[${(sound = `j${i}`)}]`);
+    }
     f.push(s.hasAudio
-      ? `[${v}:a:0]aresample=48000,aformat=channel_layouts=stereo,volume=${(s.volume ?? 1).toFixed(3)},apad,atrim=duration=${len.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, len - 0.01).toFixed(3)}:d=0.01[s${i}]`
+      ? `[${sound}]aresample=48000,aformat=channel_layouts=stereo,volume=${(s.volume ?? 1).toFixed(3)},apad,atrim=duration=${len.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, len - 0.01).toFixed(3)}:d=0.01[s${i}]`
       : `anullsrc=r=48000:cl=stereo,atrim=duration=${len.toFixed(3)}[s${i}]`);
   });
   // Straight cuts are joined first; the joined runs are then blended where a transition was asked for.

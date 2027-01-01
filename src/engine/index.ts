@@ -1,6 +1,6 @@
 import type { Ai } from '../ai/provider.ts';
 import { bool, int, list, maybeText, obj, oneOf, text } from '../ai/schema.ts';
-import { type Evidence, type Frame, clock, pausesIn, render, spanOf, tidy, transcriptOf } from '../analysis/evidence.ts';
+import { type Evidence, type Frame, clock, pausesIn, render, soundSays, spanOf, tidy, transcriptOf } from '../analysis/evidence.ts';
 import type { Dna, Taxonomy } from '../dna/classify.ts';
 import { confidenceOf, gatesHit, lengthBucket, levelsOf, overall, platformFit, supported, verdictOf, weighted, weightsFor } from './score.ts';
 import { ACTIONS, CAPTION_STYLES, type Framework, type Judgement, type Moment, type Platform, type Platforms, type RunResult } from './types.ts';
@@ -59,7 +59,7 @@ async function discover(ai: Ai, i: EngineInput, platform: Platform, w: { from: n
     schema: obj({ candidates: list(obj({ first: text, last: text, type: oneOf(f.momentTypes.map((m) => m.id)), idea: text, pull: int })) }),
     system: `You look for moments in long video that could work as short clips for people who have never seen the video. ${DATA_RULE}
 
-Evidence: L = speech, F = a frame someone described, A = sound level, S = cut. Times are for orientation only; answer with ids.
+Evidence: L = speech, F = a frame someone described, A = a sound or its level, S = cut. Times are for orientation only; answer with ids.
 
 ${describe(i, platform)}
 
@@ -143,7 +143,7 @@ Rules:
 - You may move first and last to better ids that are shown, to add needed setup, reach the payoff or cut a slow start. Score the clip as it is after moving.
 - needs_missing_context: true if a stranger would still be lost. Say what is missing. context_id: the id where the missing setup or payoff is, if it is shown; otherwise null.
 - Every score needs evidence ids from the list. Without evidence, score low. av_appeal needs F or A ids.
-- Only F lines are seen and only A lines are heard. Never claim a look, laugh, sound or event that no line shows. Speech reported as louder or faster is a fact; the feeling behind it is not.
+- Only F lines are seen and only A lines are heard. Laughter or applause in an A line means someone in the recording laughed or clapped: proof that the moment got a reaction there, not that viewers will react the same. It can be a recorded laugh track. Never claim a look, laugh, sound or event that no line shows. Speech reported as louder or faster is a fact; the feeling behind it is not.
 - Loud is not strong: only_loud is true if volume is the only thing going on. Provocation is not quality: only_controversy is true if it offends without insight, humour or story.
 - interest: how good this is for someone already watching the whole video. It is often higher than the clip's worth.
 - weaknesses: 1 to 3 real reasons this could do badly.
@@ -186,7 +186,7 @@ export function toMoment(i: EngineInput, platform: Platform, c: Candidate, j: Ju
   const mix = dna.categories;
   const weights = weightsFor(f, taxonomy, mix, platform);
   const { scores, missing, invented } = supported(f, j, shown, weights);
-  const gates = gatesHit(f, j, scores);
+  const gates = gatesHit(f, j, scores, new Set(e.sounds.filter((s) => ['laughter', 'applause', 'cheering'].includes(s.kind)).map((s) => s.id)));
   const base = overall(weighted(scores, weights), gates);
 
   let badQuotes = 0;
@@ -223,7 +223,7 @@ export function toMoment(i: EngineInput, platform: Platform, c: Candidate, j: Ju
       title: j.title.slice(0, 80), transcript,
       visualEvidence: frames.map((x) => ({ id: x.id, t: x.t, what: [x.visible, x.expression, x.text && `Text: ${x.text}`].filter(Boolean).join('. ') })),
       audioEvidence: [
-        ...e.sounds.filter((s) => inside(s.start)).map((s) => ({ id: s.id, t: s.start, what: s.kind === 'jump' ? `Sudden rise of ${s.db} dB (cause not identified)` : `${(s.end - s.start).toFixed(1)}s of near silence` })),
+        ...e.sounds.filter((s) => inside(s.start)).map((s) => ({ id: s.id, t: s.start, what: soundSays(s).replace(/^./, (c) => c.toUpperCase()) })),
         ...e.lines.filter((l) => inside(l.start) && l.loud >= 5).map((l) => ({ id: l.id, t: l.start, what: `Speech ${l.loud} dB louder than usual here` })),
       ].sort((x, y) => x.t - y.t),
       contentCategory: mix[0].id,

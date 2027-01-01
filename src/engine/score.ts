@@ -46,12 +46,12 @@ export function weighted(scores: Record<string, { score: number | null }>, weigh
   return used ? sum / used : 0;
 }
 
-export function gatesHit(f: Framework, j: Judgement, scores: Record<string, CategoryScore>): Framework['gates'] {
-  // Loud and nothing else, whatever the judge says: every reason to feel or be surprised is a sound level.
+export function gatesHit(f: Framework, j: Judgement, scores: Record<string, CategoryScore>, reactions: Set<string> = new Set()): Framework['gates'] {
+  // Loud and nothing else, whatever the judge says: every reason to feel or be surprised is a sound level. A recognised laugh or applause is more than that.
   const felt = ['hook', 'emotion', 'unexpected'].flatMap((id) => scores[id]?.evidence ?? []);
   const flags: Record<string, boolean> = {
     missing_context: j.needs_missing_context,
-    only_loud: j.only_loud || (felt.length > 0 && felt.every((id) => id[0] === 'A')),
+    only_loud: j.only_loud || (felt.length > 0 && felt.every((id) => id[0] === 'A' && !reactions.has(id))),
     only_controversy: j.only_controversy,
   };
   return f.gates.filter((g) => (g.category ? (scores[g.category]?.score ?? 100) < g.below! : flags[g.id]));

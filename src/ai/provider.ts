@@ -1,3 +1,4 @@
+import { SPEECH_HINT } from '../analysis/evidence.ts';
 import { config } from '../config.ts';
 import { type Schema, problem } from './schema.ts';
 
@@ -105,6 +106,7 @@ export function createAi(fetchImpl: typeof fetch = fetch): Ai {
         f.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/flac' }), 'audio.flac');
         f.set('model', speech);
         f.set('response_format', 'verbose_json');
+        f.set('prompt', SPEECH_HINT);
         f.append('timestamp_granularities[]', 'word');
         f.append('timestamp_granularities[]', 'segment');
         return f;

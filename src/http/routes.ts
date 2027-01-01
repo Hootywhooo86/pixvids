@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { CAPTIONS, ASPECTS, defaultEdit, focusFor } from '../../public/shared/edit.js';
 import { MOODS, STRUCTURES, TRANSITIONS } from '../../public/shared/montage.js';
 import { config, keyIsManaged, settingsFile } from '../config.ts';
@@ -15,6 +15,9 @@ import { exportClip } from '../services/clips.ts';
 import { deleteExportFiles, deleteTrackFiles, deleteVideoFiles, makeVideoDir } from '../services/files.ts';
 import { intelligence } from '../services/intelligence.ts';
 import type { Queue } from '../services/queue.ts';
+import { followBefore, followIn, heardBefore, heardIn } from '../services/senses.ts';
+import { switchUpdates, updates, updatesPossible } from '../services/updates.ts';
+import { saveSettings } from '../settings.ts';
 import { bad, find, num, pick, str } from './check.ts';
 import { HttpError } from './errors.ts';
 import { montageRoutes } from './montage-routes.ts';
@@ -26,7 +29,8 @@ function checkEdit(e: any) {
   const c = { ...d.captions, ...e?.captions }, h = { ...d.hook, ...e?.hook };
   const fixes = Object.fromEntries(Object.entries(c.fixes ?? {}).slice(0, 2000).filter(([k, v]) => /^\d+$/.test(k) && typeof v === 'string' && v.length <= 60));
   return {
-    aspect: pick(e?.aspect ?? d.aspect, 'Shape', Object.keys(ASPECTS)), fit: pick(e?.fit ?? d.fit, 'Fit', ['crop', 'blur']), focus: num(e?.focus ?? d.focus, 'Position', 0, 1), tighten: Boolean(e?.tighten),
+    aspect: pick(e?.aspect ?? d.aspect, 'Shape', Object.keys(ASPECTS)), fit: pick(e?.fit ?? d.fit, 'Fit', ['crop', 'blur']), focus: num(e?.focus ?? d.focus, 'Position', 0, 1), follow: Boolean(e?.follow), tighten: Boolean(e?.tighten), fillers: Boolean(e?.fillers),
+    spare: (Array.isArray(e?.spare) ? e.spare : []).filter((x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0).slice(0, 500),
     captions: { style: pick(c.style, 'Caption style', [...Object.keys(CAPTIONS), 'none']), y: num(c.y, 'Caption height', 0.1, 0.92), emphasis: (Array.isArray(c.emphasis) ? c.emphasis : []).filter((x: unknown) => typeof x === 'string' && x.length <= 40).slice(0, 12), fixes },
     hook: { on: Boolean(h.on), text: String(h.text ?? '').slice(0, 90) },
   };
@@ -35,7 +39,7 @@ function checkEdit(e: any) {
 const log = (q: Query, type: string, x: { video?: string; moment?: string | null; clip?: string; payload?: unknown }) =>
   q('insert into feedback_events (creator_id, type, video_id, moment_id, clip_id, payload) values (current_creator(), $1, $2, $3, $4, $5::jsonb)', [type, x.video ?? null, x.moment ?? null, x.clip ?? null, J(x.payload ?? {})]);
 
-export function buildRoutes(s: Services, queue: Queue) {
+export function buildRoutes(s: Services, queue: Queue, fetchImpl?: typeof fetch) {
   const { db, embed } = s;
   const r = createRouter();
   const mine = <T>(req: Request, work: (q: Query) => Promise<T>) => db.asCreator(req.creatorId, work);
@@ -66,10 +70,19 @@ export function buildRoutes(s: Services, queue: Queue) {
       if (!res) throw new HttpError(502, "The AI service can't be reached. Check the internet connection.");
       if (res.status === 401 || res.status === 403) throw bad('The AI service refused this key.');
     }
-    await mkdir(config.dataDir, { recursive: true });
-    await writeFile(settingsFile, JSON.stringify({ aiKey: key }), { mode: 0o600 });
+    await saveSettings(settingsFile, { aiKey: key });
     config.ai.apiKey = key;
     return { ready: Boolean(key) };
+  });
+
+  // ---------- updates ----------
+  const noUpdates = () => { if (!updatesPossible()) throw new HttpError(404, 'There is no such address.'); };
+  r.on('GET', '/api/updates', (req) => (noUpdates(), updates(fetchImpl, req.query.now === '1')));
+  r.on('PUT', '/api/updates', async (req) => {
+    noUpdates();
+    if (typeof req.body?.on !== 'boolean') throw bad('Say on or off.');
+    await switchUpdates(req.body.on);
+    return updates(fetchImpl);
   });
 
   // ---------- videos ----------
@@ -93,7 +106,7 @@ export function buildRoutes(s: Services, queue: Queue) {
     return {
       video, run, latest: runs[0] ?? null, moments, dna: (await currentDna(q, video.id)) ?? null, modelCategories: predicted[0]?.categories ?? null,
       clips: await q('select c.*, (select to_jsonb(x) from exports x where x.clip_id = c.id order by created_at desc limit 1) as export from clips c where video_id = $1 order by created_at desc', [video.id]),
-      evidence: e && { words: e.words, sounds: e.sounds, shots: e.shots, frames: e.frames, coverage: e.coverage },
+      evidence: e && { words: e.words, sounds: e.sounds, shots: e.shots, frames: e.frames, coverage: e.coverage, fillers: evidence!.pipeline_version !== '2' },
     };
   }));
   r.on('PATCH', '/api/videos/:id', (req) => mine(req, async (q) => { await find(q, 'videos', req.params.id, 'video'); return (await q('update videos set title = $2 where id = $1 returning *', [req.params.id, str(req.body?.title, 'Title')]))[0]; }));
@@ -112,8 +125,30 @@ export function buildRoutes(s: Services, queue: Queue) {
       await relearn(q);
       return { runs, files };
     });
-    [req.params.id, ...gone.runs.map((x) => x.id), ...gone.files.map((x) => x.id)].forEach(queue.cancel);
+    [req.params.id, `hear ${req.params.id}`, `look ${req.params.id}`, ...gone.runs.map((x) => x.id), ...gone.files.map((x) => x.id)].forEach(queue.cancel);
     await Promise.all([deleteVideoFiles(req.params.id), ...gone.files.map((x) => deleteExportFiles(x.id))]);
+  });
+
+  // ---------- what this machine hears and sees itself ----------
+  const senses = new Map<string, { progress: number; failed: boolean }>();
+  /** Answers at once: the result, or how far the work is. A failed try is tried again when asked with `retry`. */
+  async function sense<T>(req: Request, kind: 'hear' | 'look', before: (v: Row) => Promise<T | null>, work: (v: Row, signal: AbortSignal, on: (share: number) => void) => Promise<unknown>) {
+    const v = await mine(req, (q) => find(q, 'videos', req.params.id, 'video'));
+    if (v.status !== 'ready') throw new HttpError(409, 'This video is not ready yet.');
+    const found = await before(v), id = `${kind} ${v.id}`;
+    if (found) { if (!queue.has(id)) senses.delete(id); return { state: 'done' as const, found }; }
+    if (!queue.has(id)) {
+      if (senses.get(id)?.failed && req.query.retry !== '1') return { state: 'failed' as const };
+      const now = { progress: 0, failed: false };
+      senses.set(id, now);
+      queue.add(kind, id, async (signal) => { try { await work(v, signal, (p) => (now.progress = p)); } catch (e) { if (!signal.aborted) { now.failed = true; console.error(e); } } });
+    }
+    return { state: 'working' as const, progress: senses.get(id)?.progress ?? 0 };
+  }
+  r.on('GET', '/api/videos/:id/sounds', (req) => sense(req, 'hear', heardBefore, heardIn));
+  r.on('GET', '/api/videos/:id/follow', (req) => {
+    const start = num(Number(req.query.start), 'Start', 0, 1e6), end = num(Number(req.query.end), 'End', start + 0.1, 1e6);
+    return sense(req, 'look', (v) => followBefore(v, start, end), (v, signal, on) => followIn(v, start, end, signal, on));
   });
 
   // ---------- Content DNA ----------
@@ -177,7 +212,7 @@ export function buildRoutes(s: Services, queue: Queue) {
     const start = num(m?.start_s ?? req.body?.start, 'Start', 0, v.duration_s), end = num(m?.end_s ?? req.body?.end, 'End', start + 0.5, v.duration_s + 0.1);
     const settings = Object.fromEntries((await listPreferences(q)).filter((p) => p.kind === 'explicit' && p.direction === 'prefer').map((p) => [p.dimension, p.value]));
     const edit = checkEdit({
-      aspect: settings.aspect, focus: focusFor(m?.body.position, settings.aspect ?? '9:16', v.width, v.height), tighten: settings.edit === 'cut_pauses',
+      aspect: settings.aspect, focus: focusFor(m?.body.position, settings.aspect ?? '9:16', v.width, v.height), follow: true, tighten: settings.edit === 'cut_pauses',
       captions: { style: settings.caption_style ?? m?.body.captions.style ?? 'chunky', emphasis: m?.body.captions.emphasis ?? [] }, hook: { on: false, text: m?.body.hook.text ?? '' },
     });
     const [c] = await q('insert into clips (creator_id, video_id, moment_id, title, start_s, end_s, edit) values (current_creator(), $1, $2, $3, $4, $5, $6::jsonb) returning *', [v.id, m?.id ?? null, (m?.body.title ?? v.title).slice(0, 200), start, end, J(edit)]);
@@ -192,7 +227,7 @@ export function buildRoutes(s: Services, queue: Queue) {
     const edit = b.edit ? checkEdit(b.edit) : c.edit;
     const [now] = await q('update clips set start_s = $2, end_s = $3, edit = $4::jsonb, title = $5, updated_at = now() where id = $1 returning *', [c.id, start, end, J(edit), b.title == null ? c.title : str(b.title, 'Title')]);
     const changed = async (type: string, from: unknown, to: unknown) => { if (J(from) !== J(to)) await log(q, type, { video: v.id, moment: c.moment_id, clip: c.id, payload: { from, to } }); };
-    const looks = (e: any) => ({ aspect: e.aspect, fit: e.fit, focus: e.focus, tighten: e.tighten, hook: { on: e.hook.on, text: e.hook.text } });
+    const looks = (e: any) => ({ aspect: e.aspect, fit: e.fit, focus: e.focus, follow: e.follow, tighten: e.tighten, fillers: e.fillers, putBack: e.spare.length, hook: { on: e.hook.on, text: e.hook.text } });
     const caps = (e: any) => { const x = checkEdit(e).captions; return { ...x, fixes: Object.fromEntries(Object.entries(x.fixes).sort()) }; };
     await changed('clip.bounds_changed', { start: c.start_s, end: c.end_s }, { start, end });
     await changed('clip.captions_changed', caps(c.edit), caps(edit));
@@ -288,7 +323,7 @@ export function buildRoutes(s: Services, queue: Queue) {
     if (req.body?.confirm !== 'delete everything') throw bad('Send confirm: "delete everything".');
     const { videos, files, tracks } = await mine(req, async (q) => ({ videos: await q('select id from videos'), files: await q('select id from exports'), tracks: await q('select id from tracks') }));
     await db.service('delete from creators where id = $1', [req.creatorId]);
-    for (const v of videos) (queue.cancel(v.id), await deleteVideoFiles(v.id));
+    for (const v of videos) ([v.id, `hear ${v.id}`, `look ${v.id}`].forEach(queue.cancel), await deleteVideoFiles(v.id));
     for (const f of files) (queue.cancel(f.id), await deleteExportFiles(f.id));
     for (const t of tracks) (queue.cancel(t.id), await deleteTrackFiles(t.id));
   });

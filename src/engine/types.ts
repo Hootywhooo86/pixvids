@@ -1,5 +1,5 @@
-export const ENGINE_VERSION = '1';
-export const PROMPT_VERSION = '1';
+export const ENGINE_VERSION = '2';
+export const PROMPT_VERSION = '2';
 
 export interface Framework {
   version: string; basis: string;

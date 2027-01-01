@@ -1,6 +1,6 @@
 // Runs one analysis from file to stored predictions. The only place where media, AI, engine and memory meet.
 import { type Ai, AiError } from '../ai/provider.ts';
-import { type Evidence, type Frame, PIPELINE_VERSION, assemble, pickFrameTimes, toShots } from '../analysis/evidence.ts';
+import { type Evidence, type Frame, PIPELINE_VERSION, type Word, assemble, pickFrameTimes, toShots } from '../analysis/evidence.ts';
 import { listen } from '../analysis/listen.ts';
 import { look } from '../analysis/look.ts';
 import { config } from '../config.ts';
@@ -11,8 +11,10 @@ import { ENGINE_VERSION, PROMPT_VERSION } from '../engine/types.ts';
 import type { Embed } from '../memory/embed.ts';
 import { adjust } from '../memory/personal.ts';
 import { retrieve } from '../memory/retrieve.ts';
+import type { HeardSpan } from '../media/hear.ts';
 import { activeRules } from '../memory/versions.ts';
 import { videoFile } from './files.ts';
+import { heardIn } from './senses.ts';
 import { readSignals } from './videos.ts';
 
 export interface Services { db: Db; ai: Ai; embed: Embed }
@@ -24,7 +26,36 @@ export async function saveEvidence(q: Query, videoId: string, e: Evidence): Prom
     [videoId, PIPELINE_VERSION, J({ words: e.words, lines: e.lines }), J({ duration: e.duration, loudness: e.loudness, sounds: e.sounds, shots: e.shots }), J({ frames: e.frames }), J(e.coverage)]);
   return row.id;
 }
-export const latestEvidence = async (q: Query, videoId: string) => (await q('select * from evidence_bundles where video_id = $1 and pipeline_version = $2 order by created_at desc limit 1', [videoId, PIPELINE_VERSION]))[0] as Row | undefined;
+/** For showing and editing: the newest there is, also from an earlier version of Pixvids. */
+export const latestEvidence = async (q: Query, videoId: string) => (await q("select * from evidence_bundles where video_id = $1 and pipeline_version in ('2', $2) order by pipeline_version desc, created_at desc limit 1", [videoId, PIPELINE_VERSION]))[0] as Row | undefined;
+/** For a new analysis: only what was gathered the way it is done now. */
+const currentEvidence = async (q: Query, videoId: string) => { const e = await latestEvidence(q, videoId); return e?.pipeline_version === PIPELINE_VERSION ? e : undefined; };
+
+/** Corrections are kept by word number. When a video is listened to again the numbers move, so they move along. */
+export function moveFixes(was: Word[], now: Word[], fixes: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(fixes).flatMap(([i, text]) => {
+    const w = was[+i];
+    if (!w) return [];
+    const shared = (x: Word) => Math.min(x.t1, w.t1) - Math.max(x.t0, w.t0);
+    let best = -1;
+    now.forEach((x, n) => { if (!x.um === !w.um && shared(x) > (best < 0 ? 0 : shared(now[best]))) best = n; });
+    return best < 0 ? [] : [[String(best), text]];
+  }));
+}
+async function carryOver(q: Query, videoId: string, was: Word[], now: Word[]) {
+  for (const c of await q('select id, edit from clips where video_id = $1', [videoId])) {
+    if (!Object.keys(c.edit.captions?.fixes ?? {}).length) continue;
+    c.edit.captions.fixes = moveFixes(was, now, c.edit.captions.fixes);
+    await q('update clips set edit = $2::jsonb where id = $1', [c.id, J(c.edit)]);
+  }
+  for (const v of await q('select v.id, v.timeline from montage_versions v join montage_videos m on m.montage_id = v.montage_id where m.video_id = $1', [videoId])) {
+    const all = Object.entries((v.timeline.captions?.fixes ?? {}) as Record<string, string>), here = all.filter(([k]) => k.startsWith(`${videoId}:`));
+    if (!here.length) continue;
+    const moved = moveFixes(was, now, Object.fromEntries(here.map(([k, t]) => [k.slice(videoId.length + 1), t])));
+    v.timeline.captions.fixes = { ...Object.fromEntries(all.filter((x) => !here.includes(x))), ...Object.fromEntries(Object.entries(moved).map(([k, t]) => [`${videoId}:${k}`, t])) };
+    await q('update montage_versions set timeline = $2::jsonb where id = $1', [v.id, J(v.timeline)]);
+  }
+}
 /** The creator's correction if there is one, else the model's latest answer. */
 export const currentDna = async (q: Query, videoId: string) => (await q("select * from content_dna where video_id = $1 order by (source = 'creator') desc, created_at desc limit 1", [videoId]))[0] as Row | undefined;
 
@@ -34,19 +65,27 @@ export async function gatherEvidence({ ai }: Services, video: Row, progress: Pro
   const file = videoFile(video.id, 'source');
   const { levels, cuts } = await readSignals(video.id);
   const notes: string[] = [];
-  let words: Evidence['words'] = [], confidence: number[] = [];
+  let words: Evidence['words'] = [], confidence: number[] = [], heard: HeardSpan[] = [];
   if (video.audio_codec) {
     await progress('Listening');
     const r = await listen(ai, file, video.duration_s, levels, signal, (s) => void progress('Listening', s));
     ({ words, confidence } = r);
     if (r.dropped) notes.push(`${r.dropped} stretch${r.dropped > 1 ? 'es' : ''} of unclear sound were left out of the transcript.`);
     if (!words.length) notes.push('No speech was found.');
+    await progress('Listening for reactions');
+    try {
+      heard = await heardIn(video, signal);
+      notes.push('Laughter, applause, cheering and music were listened for on this device. Quiet laughter under talking can be missed.');
+    } catch (e) {
+      if (signal.aborted) throw e;
+      console.error(e);
+      notes.push('Laughter, applause and music could not be listened for.');
+    }
   } else notes.push('This video has no sound.');
   await progress('Looking');
   const wanted = pickFrameTimes(toShots(cuts, video.duration_s), config.budget.frames).map((f, i) => ({ id: `F${i + 1}`, ...f }));
   const frames = await tryLooking(() => look(ai, file, wanted, signal), notes, signal);
-  if (words.length || frames.length) notes.push('Sound was measured for level only: laughter, music and applause are not recognised.');
-  return assemble({ duration: video.duration_s, levels, words, confidence, cuts, frames, hasAudio: Boolean(video.audio_codec), hasPicture: true, notes });
+  return assemble({ duration: video.duration_s, levels, heard, words, confidence, cuts, frames, hasAudio: Boolean(video.audio_codec), hasPicture: true, notes });
 }
 
 /** Without vision the run goes on with less, and says so. */
@@ -77,9 +116,13 @@ export async function runAnalysis(s: Services, creatorId: string, runId: string,
     if (!ai.ready) throw new AiError('AI is not set up (see Settings), so nothing was analysed.');
     const rules = await activeRules(db);
 
-    const stored = await mine((q) => latestEvidence(q, video.id));
+    const stored = await mine((q) => currentEvidence(q, video.id));
     const evidence = stored ? evidenceFrom(stored) : await gatherEvidence(s, video, progress, signal);
-    let evidenceId = stored?.id ?? (await mine((q) => saveEvidence(q, video.id, evidence)));
+    let evidenceId = stored?.id ?? (await mine(async (q) => {
+      const old = await latestEvidence(q, video.id);
+      if (old) await carryOver(q, video.id, evidenceFrom(old).words, evidence.words);
+      return saveEvidence(q, video.id, evidence);
+    }));
 
     await progress('Classifying');
     let dna = await mine((q) => currentDna(q, video.id));

@@ -1,6 +1,6 @@
 {
   "name": "pixvids",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Pixvids: content intelligence and short-form video editing for the 128bit family.",
   "type": "module",
@@ -19,6 +19,7 @@
     "@electric-sql/pglite": "^0.6.4",
     "@electric-sql/pglite-pgvector": "^0.2.0",
     "@huggingface/transformers": "^4.3.2",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
     "pg": "^8.23.1"
   },
   "devDependencies": {

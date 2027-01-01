@@ -37,7 +37,7 @@ export function montageWords(items, words, fixes = {}) {
   const at = layout(items);
   return items.flatMap((x, i) => x.volume < 0.3 ? [] : (words[x.video] ?? []).flatMap((w, n) => {
     const mid = (w.t0 + w.t1) / 2, key = `${x.video}:${n}`;
-    const text = (fixes[key] ?? w.w).trim();
+    const text = (fixes[key] ?? (w.um ? '' : w.w)).trim();
     if (mid < x.in || mid >= x.out || !text) return [];
     return [{ key, w: text, t0: at[i].start + Math.max(w.t0, x.in) - x.in, t1: at[i].start + Math.min(w.t1, x.out) - x.in }];
   })).sort((a, b) => a.t0 - b.t0);

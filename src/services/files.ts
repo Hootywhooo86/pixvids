@@ -8,7 +8,7 @@ const inside = (kind: string, id: string) => {
   return join(config.dataDir, kind, id);
 };
 /** Paths come from ids only, never from an upload's name. */
-export const videoFile = (id: string, name: 'source' | 'preview.mp4' | 'strip.jpg' | 'signals.json') => join(inside('videos', id), name);
+export const videoFile = (id: string, name: 'source' | 'preview.mp4' | 'strip.jpg' | 'signals.json' | 'heard.json' | 'faces.json') => join(inside('videos', id), name);
 export const exportFile = (id: string) => `${inside('exports', id)}.mp4`;
 export const makeVideoDir = (id: string) => mkdir(inside('videos', id), { recursive: true });
 export const makeExportDir = () => mkdir(join(config.dataDir, 'exports'), { recursive: true });

@@ -1,5 +1,5 @@
 // The preview: a video element inside a frame of the finished shape, with the captions the export will draw.
-import { ASPECTS, CAPTIONS, captionsFrom, isHot, keep, toOutput, wordsOut } from '/shared/edit.js';
+import { ASPECTS, CAPTIONS, cameraAt, cameraPath, captionsFrom, isHot, keep, toOutput, wordsOut } from '/shared/edit.js';
 import { h, replace } from './lib.js';
 
 /** `text`: [{ text, y, hot }] lines drawn the way the exporter draws them. */
@@ -16,11 +16,12 @@ export function drawText(el, text, y) {
   replace(el, lines.map((l) => h('div', h('span.box', { style: { background: '#facc15' } }, l))));
 }
 
-export function createPlayer(src, words, onTime) {
+/** `source`: { words, levels, heard, width, height, runs(clip) }. It may fill up later: call show() again. */
+export function createPlayer(src, source, onTime) {
   const video = h('video', { src, playsInline: true, preload: 'auto' });
   const back = h('canvas', { width: 64, height: 64, hidden: true }), cap = h('div.cap'), hook = h('div.cap');
   const frame = h('div.frame', back, video, cap, hook), stage = h('div.stage', frame);
-  let clip = null, parts = [], captions = [], raf = 0;
+  let clip = null, parts = [], captions = [], path = null, raf = 0;
 
   function update() {
     const t = video.currentTime;
@@ -28,6 +29,7 @@ export function createPlayer(src, words, onTime) {
     if (clip) {
       const { edit } = clip;
       const now = toOutput(parts, t);
+      if (path) frame.style.setProperty('--focus', `${cameraAt(path, t) * 100}%`);
       if (!video.paused) {
         if (t >= clip.end_s - 0.02) { video.pause(); video.currentTime = clip.start_s; }
         else if (now == null) { const next = parts.find((p) => p.in > t); if (next) video.currentTime = next.in; }
@@ -48,6 +50,7 @@ export function createPlayer(src, words, onTime) {
     /** Shows a clip as it will be exported, or the whole video when null. */
     show(c) {
       clip = c;
+      path = null;
       frame.className = 'frame';
       back.hidden = true;
       if (!c) return;
@@ -57,8 +60,10 @@ export function createPlayer(src, words, onTime) {
       frame.style.setProperty('--ar', w / h2);
       frame.style.setProperty('--focus', `${c.edit.focus * 100}%`);
       back.hidden = c.edit.fit !== 'blur';
-      parts = keep(words, c.start_s, c.end_s, c.edit.tighten);
-      captions = captionsFrom(wordsOut(words, parts, c.edit.captions.fixes), c.edit.captions.style);
+      const runs = c.edit.follow && c.edit.fit === 'crop' ? source.runs(c) : null;
+      if (runs) path = cameraPath(runs, { aspect: c.edit.aspect, width: source.width, height: source.height, focus: c.edit.focus, start: c.start_s, end: c.end_s });
+      parts = keep(source, c.start_s, c.end_s, c.edit);
+      captions = captionsFrom(wordsOut(source.words, parts, c.edit.captions.fixes), c.edit.captions.style);
     },
     parts: () => parts,
     toggle() {

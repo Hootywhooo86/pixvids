@@ -30,7 +30,7 @@ export async function createApp(given: Partial<Services> & { db: Db; fetchImpl?:
   await seed(s.db, s.embed);
   const queue = createQueue();
   const auth = createAuth(s.db, given.fetchImpl);
-  const { router, resume } = buildRoutes(s, queue);
+  const { router, resume } = buildRoutes(s, queue, given.fetchImpl);
 
   const startPrepare = (creatorId: string, id: string) => queue.add('prepare', id, (signal) => prepare(s.db, creatorId, id, signal));
 

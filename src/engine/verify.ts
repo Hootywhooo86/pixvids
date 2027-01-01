@@ -8,7 +8,7 @@ const QUOTE = /["“]([^"“”]+)["”]|(?<![\p{L}\p{N}])['‘]([^'‘’]*(?:[
  * and evidence ids become the real times they stand for.
  */
 export function checkedProse(e: Evidence, prose: string): { text: string; badQuotes: number } {
-  const said = plain([...e.words.map((w) => w.w), ...e.frames.map((f) => f.text ?? '')].join(' '));
+  const said = plain([...e.words.filter((w) => !w.um).map((w) => w.w), ...e.frames.map((f) => f.text ?? '')].join(' '));
   let badQuotes = 0;
   const kept = (prose.match(/[^.!?]+(?:[.!?]+["'”’)]*|$)\s*/g) ?? [prose]).filter((sentence) => {
     for (const m of sentence.matchAll(QUOTE)) {

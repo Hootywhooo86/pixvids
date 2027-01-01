@@ -40,6 +40,16 @@ async function show() {
   }
 }
 
+/** A newer Pixvids. Hidden for good for this version once closed; Settings still shows it. */
+function news({ newer }) {
+  const box = document.getElementById('news');
+  let closed = null;
+  try { closed = localStorage.getItem('pixvids.news'); } catch { /* private window */ }
+  if (!newer || closed === newer.version) return replace(box);
+  replace(box, h('div.news', pixel('bell', 24), h('span', `Pixvids ${newer.version} is here.`), h('a.btn.go', { href: newer.url, target: '_blank', rel: 'noreferrer' }, 'Get it'),
+    h('button.btn.link', { onclick: () => { try { localStorage.setItem('pixvids.news', newer.version); } catch { /* private window */ } replace(box); } }, 'Not now')));
+}
+
 function signIn({ url, key }) {
   const email = h('input', { type: 'email', autocomplete: 'username', required: true }), password = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   replace(page, h('form.panel.stack', { style: { 'max-width': '420px', margin: '40px auto' }, onsubmit: async (e) => {
@@ -60,6 +70,7 @@ async function start() {
     Object.assign(setup, await api('GET', '/api/setup'));
     window.onhashchange = show;
     show();
+    if (setup.auth === 'local') api('GET', '/api/updates').then(news, () => {}); // a missed look costs nothing: it is tried again next time
   } catch (e) {
     if (e.status === 401) signIn(e.body.signIn);
     else replace(page, h('p.bad', e.message));

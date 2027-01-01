@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
+import { readSettings } from './settings.ts';
 
 const env = process.env;
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -38,4 +38,4 @@ export const config = {
 /** A key typed into the app. One from the environment wins, and can't be changed from the app. */
 export const settingsFile = join(config.dataDir, 'settings.json');
 export const keyIsManaged = Boolean(config.ai.apiKey) || config.auth !== 'local';
-if (!keyIsManaged) try { config.ai.apiKey = String(JSON.parse(readFileSync(settingsFile, 'utf8')).aiKey ?? ''); } catch { /* none yet */ }
+if (!keyIsManaged) config.ai.apiKey = String(readSettings(settingsFile).aiKey ?? '');

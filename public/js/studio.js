@@ -1,4 +1,4 @@
-import { ASPECTS, CAPTIONS, lengthOf } from '/shared/edit.js';
+import { ASPECTS, CAPTIONS, cutsIn, lengthOf, seenOf } from '/shared/edit.js';
 import { act, api, clock, fine, fold, h, nameOf, replace, select, setup, toast, words } from './lib.js';
 import { mascot, pixel } from './pixels.js';
 import { createPlayer } from './player.js';
@@ -16,18 +16,20 @@ export async function render(el, id) {
   const { video } = data;
   if (video.status !== 'ready') { location.hash = '#/'; return; }
   const spoken = data.evidence?.words ?? [];
+  const source = { words: spoken, levels: [], heard: [], width: video.width, height: video.height, runs: (c) => (looked && looked.start <= c.start_s + 0.001 && looked.end >= c.end_s - 0.001 ? looked.runs : null) };
+  let looked = null, lookTimer = 0, look = { state: 'idle' }, ears = { state: 'working' }, earTimer = 0;
   let moment = null, clip = null, timer = 0, saveTimer = 0, zoom = 1, saving = Promise.resolve(), gone = false;
 
   // ---------- player and timeline ----------
   const now = h('span.clock');
-  const player = createPlayer(`/api/media/videos/${id}/play`, spoken, (t) => {
+  const player = createPlayer(`/api/media/videos/${id}/play`, source, (t) => {
     now.textContent = clip ? `${fine(t)} · clip ${fine(clip.start_s)} to ${fine(clip.end_s)}` : `${fine(t)} of ${clock(video.duration_s)}`;
     head.style.left = pct(t);
     playBtn.textContent = player.video.paused ? 'Play' : 'Pause';
   });
   const pct = (t) => `${(t / video.duration_s) * 100}%`;
   const playBtn = h('button.btn.on', { onclick: () => player.toggle() }, 'Play');
-  const head = h('div.head'), wave = h('canvas', { width: 2400, height: 88 }), momentLane = h('div.lane', { 'data-name': 'Moments' }), clipLane = h('div.lane', { 'data-name': 'Clips' });
+  const head = h('div.head'), wave = h('canvas', { width: 2400, height: 88 }), momentLane = h('div.lane', { 'data-name': 'Moments' }), clipLane = h('div.lane', { 'data-name': 'Clips' }), soundLane = h('div.lane.low', { 'data-name': 'Reactions', hidden: true });
   const at = (e) => { const r = inner.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * video.duration_s; };
   const span = h('div.span', { hidden: true });
   for (const side of ['a', 'b']) {
@@ -37,7 +39,7 @@ export async function render(el, id) {
       onpointerup: (e) => e.stopPropagation(), onclick: (e) => e.stopPropagation(),
       onkeydown: (e) => { const d = { ArrowLeft: -0.1, ArrowRight: 0.1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); bound(side, (side === 'a' ? clip.start_s : clip.end_s) + d * (e.shiftKey ? 10 : 1)); } } }));
   }
-  const inner = h('div.in', { onclick: (e) => player.seek(at(e)) }, h('div.strip', { style: { 'background-image': `url(/api/media/videos/${id}/strip)` } }), wave, momentLane, clipLane, span, head);
+  const inner = h('div.in', { onclick: (e) => player.seek(at(e)) }, h('div.strip', { style: { 'background-image': `url(/api/media/videos/${id}/strip)` } }), wave, soundLane, momentLane, clipLane, span, head);
   const timeline = h('div.tl', inner);
   function bound(side, t) {
     t = Math.round(Math.max(0, Math.min(video.duration_s, t)) * 100) / 100;
@@ -46,6 +48,8 @@ export async function render(el, id) {
     save();
   }
   fetch(`/api/media/videos/${id}/signals`).then((r) => r.json()).then(({ levels, cuts }) => {
+    source.levels = levels;
+    refresh();
     const g = wave.getContext('2d'), n = wave.width / 4;
     g.fillStyle = '#6d5bb5';
     for (let i = 0; i < n; i++) {
@@ -56,6 +60,43 @@ export async function render(el, id) {
     g.fillStyle = '#ffffff66';
     for (const c of cuts) g.fillRect((c.t / video.duration_s) * wave.width, 0, 2, 88);
   }).catch(() => {});
+
+  // ---------- what the machine hears and sees itself ----------
+  /** New facts about the video change what a clip looks like: redraw what shows it, without closing anything. */
+  function refresh() { if (gone || !clip) return; player.show(clip); drawFacts(); drawClean(); drawFollow(); }
+  const SOUNDS = { laughter: ['laugh', 'Laughter'], applause: ['clap', 'Applause'], cheering: ['star', 'Cheering'], music: ['note', 'Music'] };
+  async function listenIn(retry = '') {
+    clearTimeout(earTimer);
+    ears = await api('GET', `/api/videos/${id}/sounds${retry}`).catch((e) => ({ state: 'failed', error: e.message }));
+    if (gone) return;
+    if (ears.state === 'working') { earTimer = setTimeout(listenIn, 1500); return; }
+    source.heard = ears.found ?? [];
+    soundLane.hidden = ears.state === 'done' && !source.heard.length;
+    replace(soundLane, ears.state === 'failed' ? h('button.btn.link', { onclick: (e) => { e.stopPropagation(); listenIn('?retry=1'); } }, 'Could not listen for reactions. Try again')
+      : source.heard.map((s) => { const [icon, name] = SOUNDS[s.kind], say = `${s.sure < 0.35 && s.kind !== 'music' ? 'Probably ' + name.toLowerCase() : name}, ${clock(s.start)} to ${clock(s.end)}`; return h('button', { className: `heard ${s.kind}`, style: { left: pct(s.start), width: pct(s.end - s.start) }, title: say, 'aria-label': say, onclick: (e) => { e.stopPropagation(); player.seek(s.start); } }, pixel(icon, 20)); }));
+    refresh();
+  }
+  listenIn();
+  /** Finds who to follow for the clip on screen. It is asked again until the answer is there. */
+  async function lookIn(retry = '') {
+    clearTimeout(lookTimer);
+    const c = clip;
+    if (!c?.edit.follow || c.edit.fit !== 'crop' || seenOf(c.edit.aspect, video.width, video.height) === 1 || source.runs(c)) return drawFollow();
+    const start = c.start_s, end = c.end_s;
+    look = await api('GET', `/api/videos/${id}/follow?start=${start}&end=${end}${retry}`).catch((e) => ({ state: 'failed', error: e.message }));
+    if (gone) return;
+    if (look.state === 'done') { looked = { start, end, runs: look.found }; refresh(); if (clip && !source.runs(clip)) lookIn(); return; }
+    drawFollow();
+    if (look.state === 'working') lookTimer = setTimeout(lookIn, 700);
+  }
+  const followSays = h('p.small.muted', { role: 'status' });
+  function drawFollow() {
+    if (!clip) return;
+    const { edit } = clip, runs = source.runs(clip), wide = seenOf(edit.aspect, video.width, video.height) < 1;
+    replace(followSays, !wide ? 'This shape shows the whole width, so there is nothing to follow.' : !edit.follow ? 'The picture stays where you put it.'
+      : runs ? (runs.some((r) => r.end > clip.start_s && r.start < clip.end_s) ? 'The picture moves with whoever seems to be talking. Where no face is seen, it stays at the position below.' : 'No faces were found here, so the picture stays at the position below.')
+      : look.state === 'failed' ? ['Faces could not be looked for. ', h('button.btn.link', { onclick: () => lookIn('&retry=1') }, 'Try again')] : `Looking for faces…${look.progress ? ` ${Math.round(look.progress * 100)}%` : ''}`);
+  }
 
   /** Overlapping items go on rows of their own, so none hides another. */
   function stack(lane) {
@@ -168,7 +209,8 @@ export async function render(el, id) {
   // ---------- clip editor ----------
   const status = h('span.small.muted');
   function save() {
-    lanes(); player.show(clip); drawFacts();
+    lanes(); player.show(clip); drawFacts(); drawClean(); drawFollow();
+    clearTimeout(lookTimer); lookTimer = setTimeout(lookIn, 400);
     status.textContent = 'Saving…';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 700, clip);
@@ -187,12 +229,30 @@ export async function render(el, id) {
     const len = lengthOf(player.parts()), p = setup.platforms.find((x) => x.id === (data.run?.platform ?? 'tiktok'));
     facts.textContent = `${len.toFixed(1)} seconds long.${len > p.length.max ? ` That is long for ${p.name}.` : ''}`;
   }
+  // ---------- clean-up ----------
+  const cleanBody = h('div.stack.tight'), cleanHint = h('span');
+  function drawClean() {
+    const c = clip, e = c.edit, all = cutsIn(source, c.start_s, c.end_s, { ...e, tighten: true, fillers: true, spare: [] }), on = e.tighten && e.fillers;
+    const cuts = cutsIn(source, c.start_s, c.end_s, e), sum = (list) => list.reduce((s, x) => s + x.out - x.in, 0), ums = all.filter((x) => x.kind === 'filler').length, saved = sum(cuts.filter((x) => !x.off));
+    cleanHint.textContent = saved ? `saves ${saved.toFixed(1)}s` : all.length ? 'off' : 'nothing to cut';
+    const check = (key, label) => h('label.check', h('input', { type: 'checkbox', checked: e[key], onchange: (ev) => { e[key] = ev.target.checked; save(); } }), label);
+    const list = cleanBody.querySelector('.cuts')?.scrollTop ?? 0;
+    replace(cleanBody,
+      all.length ? h('button', { className: `btn ${on ? '' : 'go'}`, onclick: () => { e.tighten = e.fillers = !on; if (!on) e.spare = []; save(); } }, on ? 'Undo the clean-up' : `Clean up: ${sum(all).toFixed(1)}s shorter`) : h('p.small.muted', video.audio_codec ? 'There are no long silences here.' : 'This video has no sound.'),
+      check('tighten', 'Cut silences'), check('fillers', `Cut "um" and "uh"${ums ? ` (${ums})` : ''}`),
+      !data.evidence ? h('p.small.muted', 'Finding "um" and "uh" needs a transcript. Analyse the video first. Silences work without one.') : !data.evidence.fillers ? h('p.small.muted', 'This transcript was made before Pixvids wrote down "um" and "uh". Analyse the video again to find them.') : null,
+      cuts.length ? h('ul.cuts', cuts.map((x) => h('li', { className: x.off ? 'off' : '' }, h('button.btn.link', { title: 'Play from just before', onclick: () => { player.seek(Math.max(c.start_s, x.in - 1)); player.video.play(); } }, fine(x.in)), h('span', `${x.kind === 'pause' ? 'Silence' : `"${x.text}"`}, ${(x.out - x.in).toFixed(1)}s`),
+        h('button.btn.link', { onclick: () => { e.spare = x.off ? e.spare.filter((t) => t < x.in - 0.06 || t > x.out + 0.06) : [...(e.spare ?? []), Math.round((x.in + x.out) * 50) / 100]; save(); } }, x.off ? 'Cut it' : 'Put it back')))) : null,
+      cuts.length ? h('p.small.muted', 'Laughter and applause are never cut.') : null);
+    const now = cleanBody.querySelector('.cuts');
+    if (now) now.scrollTop = list;
+  }
   function drawClip() {
     const c = clip, e = c.edit, cap = e.captions;
     const set = (fn) => (v) => { fn(v); save(); };
     const range = (label, value, min, max, step, fn) => h('label', label, h('input', { type: 'range', min, max, step, value, oninput: (ev) => set(fn)(+ev.target.value) }));
     const wordBox = h('div.words');
-    const drawWords = () => replace(wordBox, spoken.flatMap((w, i) => w.t0 >= c.start_s - 0.05 && w.t1 <= c.end_s + 0.05 ? [h('button', { className: `${cap.emphasis.some((x) => x.toLowerCase() === bare(cap.fixes[i] ?? w.w)) ? 'hot' : ''} ${i in cap.fixes ? 'fixed' : ''}`, title: 'Click to highlight, double-click to correct',
+    const drawWords = () => replace(wordBox, spoken.flatMap((w, i) => w.t0 >= c.start_s - 0.05 && w.t1 <= c.end_s + 0.05 ? [h('button', { className: `${w.um ? 'um ' : ''}${cap.emphasis.some((x) => x.toLowerCase() === bare(cap.fixes[i] ?? w.w)) ? 'hot' : ''} ${i in cap.fixes ? 'fixed' : ''}`, title: w.um ? 'Left out of the captions. Double-click to write something for it.' : 'Click to highlight, double-click to correct',
       onclick: (ev) => { if (ev.detail > 1) return; const b = bare(cap.fixes[i] ?? w.w); cap.emphasis = cap.emphasis.some((x) => x.toLowerCase() === b) ? cap.emphasis.filter((x) => x.toLowerCase() !== b) : [...cap.emphasis, b].slice(-12); player.seek(w.t0 + 0.02); save(); setTimeout(drawWords, 250); },
       ondblclick: () => { const v = prompt('Caption text for this word (empty hides it)', cap.fixes[i] ?? w.w); if (v != null) { if (v === w.w) delete cap.fixes[i]; else cap.fixes[i] = v.slice(0, 60); save(); drawWords(); } } }, (cap.fixes[i] ?? w.w) || '∅')] : []));
     drawWords();
@@ -208,15 +268,17 @@ export async function render(el, id) {
       h('label', 'Title', h('input', { value: c.title, maxLength: 200, oninput: (ev) => { c.title = ev.target.value; save(); } })), facts,
       h('p.small.muted', 'Drag the orange edges on the timeline to trim. With the keyboard, use the arrow keys on them.')),
     fold('c-picture', 'Picture', {}, h('div.fields', h('label', 'Shape', select(Object.keys(ASPECTS).map((a) => [a, a]), e.aspect, set((v) => (e.aspect = v)))), h('label', 'Fit', select([['crop', 'Fill the frame'], ['blur', 'Whole picture, blurred edges']], e.fit, (v) => { e.fit = v; save(); drawClip(); }))),
-      e.fit === 'crop' ? range('Position, left to right', e.focus, 0, 1, 0.01, (v) => (e.focus = v)) : null,
-      h('label.check', h('input', { type: 'checkbox', checked: e.tighten, onchange: (ev) => set((v) => (e.tighten = v))(ev.target.checked) }), 'Cut long pauses')),
+      e.fit === 'crop' ? [h('label.check', h('input', { type: 'checkbox', checked: Boolean(e.follow), onchange: (ev) => set((v) => (e.follow = v))(ev.target.checked) }), 'Follow the speaker'), followSays, range('Position, left to right', e.focus, 0, 1, 0.01, (v) => (e.focus = v))] : null),
+    fold('c-clean', 'Clean up speech', { hint: cleanHint }, cleanBody),
     fold('c-captions', 'Captions', {}, spoken.length ? [
       h('div.fields', h('label', 'Style', select([...Object.entries(CAPTIONS).map(([k, s]) => [k, s.name]), ['none', 'No captions']], cap.style, set((v) => (cap.style = v)))), range('Height', 1 - cap.y, 0.08, 0.9, 0.01, (v) => (cap.y = 1 - v))),
       wordBox, h('p.small.muted', 'Click a word to highlight it. Double-click to correct it.')] : h('p.small.muted', 'Captions need a transcript. Analyse the video first.')),
     fold('c-hook', 'Hook text', {}, h('label.check', h('input', { type: 'checkbox', checked: e.hook.on, onchange: (ev) => set((v) => (e.hook.on = v))(ev.target.checked) }), 'Show for the first 2.5 seconds'), h('input', { value: e.hook.text, maxLength: 90, 'aria-label': 'Hook text', oninput: (ev) => set((v) => (e.hook.text = v))(ev.target.value) })),
     fold('c-export', 'Export', { open: true }, exportBox),
     h('button.btn.warn', { onclick: act(async () => { if (!confirm('Delete this clip and its exports?')) return; clearTimeout(saveTimer); saveTimer = 0; await api('DELETE', `/api/clips/${c.id}`); data.clips = data.clips.filter((x) => x !== c); clip = null; drawSide(); }) }, 'Delete clip'));
-    drawFacts();
+    drawFacts(); drawClean(); drawFollow();
+    if (!source.runs(c)) look = { state: 'working' };
+    lookIn();
   }
   const bare = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
 
@@ -224,7 +286,7 @@ export async function render(el, id) {
     const before = data.run?.id, had = spoken.length;
     data = await api('GET', `/api/videos/${id}`);
     if (gone) return;
-    if (data.run?.id !== before) { moment = null; if (!had && data.evidence) spoken.push(...data.evidence.words); }
+    if (data.run?.id !== before) { moment = null; if (data.evidence) spoken.splice(0, had, ...data.evidence.words); }
     if (clip) clip = data.clips.find((c) => c.id === clip.id) ?? null;
     if (moment) moment = data.moments.find((m) => m.id === moment.id) ?? null;
     if (!clip) drawSide();
@@ -244,5 +306,5 @@ export async function render(el, id) {
     h('div.studio', h('div.stack', player.el, h('div.bar', playBtn, now, h('label.row', { style: { 'margin-left': 'auto', display: 'flex' } }, 'Zoom', h('input', { type: 'range', min: 1, max: 24, step: 0.5, value: 1, style: { width: '120px' }, oninput: (e) => { zoom = +e.target.value; inner.style.width = `${zoom * 100}%`; timeline.scrollLeft = (player.video.currentTime / video.duration_s) * inner.offsetWidth - timeline.offsetWidth / 2; } }))), timeline), side)));
   drawSide();
   poll();
-  return () => { gone = true; clearTimeout(timer); flush(); document.removeEventListener('keydown', keys); player.destroy(); };
+  return () => { gone = true; clearTimeout(timer); clearTimeout(lookTimer); clearTimeout(earTimer); flush(); document.removeEventListener('keydown', keys); player.destroy(); };
 }
